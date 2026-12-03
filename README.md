@@ -14,8 +14,8 @@ Updates go `main` -> `testing` -> `release`, never straight to `release`.
 
 ## Downloads
 
-- Test: https://github.com/AgreeWithScotty/SmoothParamount-/releases/download/testing/SmoothParamount-testing.apk
-- Public: https://github.com/AgreeWithScotty/SmoothParamount-/releases/latest/download/SmoothParamount.apk
+- Test: https://github.com/AgreeWithScotty/SmoothParamount/releases/download/testing/SmoothParamount-testing.apk
+- Public: https://github.com/AgreeWithScotty/SmoothParamount/releases/latest/download/SmoothParamount.apk
 
 Pages: https://agreewithscotty.github.io/SmoothParamount/
 
