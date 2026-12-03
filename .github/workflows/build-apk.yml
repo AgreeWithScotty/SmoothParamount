@@ -1,0 +1,67 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, testing]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Detect Android project
+        id: project
+        run: |
+          set -euo pipefail
+          project_dir=""
+          if [ -f settings.gradle ] || [ -f settings.gradle.kts ] || [ -f app/build.gradle ] || [ -f app/build.gradle.kts ]; then
+            project_dir="."
+          elif [ -f source/android-tv/settings.gradle ] || [ -f source/android-tv/settings.gradle.kts ] || [ -f source/android-tv/app/build.gradle ] || [ -f source/android-tv/app/build.gradle.kts ]; then
+            project_dir="source/android-tv"
+          fi
+          if [ -z "$project_dir" ]; then
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Android project yet. Skipping the APK build."
+            {
+              echo "### Build APK"
+              echo ""
+              echo "No Android project yet. Skipped."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ ! -f "$project_dir/gradlew" ]; then
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Android project at ${project_dir} has no Gradle wrapper. Skipping the APK build."
+            {
+              echo "### Build APK"
+              echo ""
+              echo "Android project at \`${project_dir}\` has no Gradle wrapper. Skipped."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "present=true" >> "$GITHUB_OUTPUT"
+          echo "dir=${project_dir}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 21
+        if: steps.project.outputs.present == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Assemble release APK
+        if: steps.project.outputs.present == 'true'
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          set -euo pipefail
+          if [ -x ./gradlew ]; then
+            ./gradlew assembleRelease --no-daemon --stacktrace
+          else
+            bash ./gradlew assembleRelease --no-daemon --stacktrace
+          fi
