@@ -17,7 +17,7 @@ Updates go `main` -> `testing` -> `release`, never straight to `release`.
 - Test: https://github.com/AgreeWithScotty/SmoothParamount-/releases/download/testing/SmoothParamount-testing.apk
 - Public: https://github.com/AgreeWithScotty/SmoothParamount-/releases/latest/download/SmoothParamount.apk
 
-Pages: https://agreewithscotty.github.io/SmoothParamount-/
+Pages: https://agreewithscotty.github.io/SmoothParamount/
 
 These release URLs stay empty until **Update repository** publishes an APK. Commit the signed file as `packages/android-tv/<version>/*.apk` or `dist/SmoothParamount-<version>.apk` on `testing` or `release`.
 
