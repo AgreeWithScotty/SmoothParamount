@@ -1,0 +1,62 @@
+{
+  "time_utc": "2026-12-03T04:39:46.209877+00:00",
+  "release": "0.2.0-native-private",
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "apk_sha256": "8d84f4e1e36371a17de3e166e7f19a1a25f8200d900aa0a47375354a923f8216",
+  "build": "success",
+  "signature": "verified",
+  "lint": {
+    "debug": {
+      "errors": 0,
+      "warnings": [
+        "UnusedAttribute",
+        "SetTextI18n",
+        "SetTextI18n",
+        "SetTextI18n",
+        "SetTextI18n",
+        "SetTextI18n",
+        "SetTextI18n"
+      ]
+    },
+    "release": {
+      "errors": 0,
+      "warnings": [
+        "UnusedAttribute",
+        "SetTextI18n",
+        "SetTextI18n",
+        "SetTextI18n",
+        "SetTextI18n",
+        "SetTextI18n",
+        "SetTextI18n"
+      ]
+    }
+  },
+  "signed_native_checks": {
+    "signed_apk_starts_native_signin_landing": true,
+    "native_email_password_form_and_password_mask": true,
+    "real_activation_operation_runs_in_app": true,
+    "real_http_stage_status_and_complete_report": true,
+    "report_has_no_sensitive_values_or_logging_failures": true,
+    "sign_in_cancel_is_available": true
+  },
+  "actual_activation_outcome": "actual_code_generated",
+  "actual_http_stages": [
+    {
+      "stage": "configuration",
+      "status": 200
+    },
+    {
+      "stage": "activation_code",
+      "status": 200
+    }
+  ],
+  "account_login_implemented": true,
+  "native_widevine_player_implemented": true,
+  "account_login_verified": false,
+  "protected_playback_verified": false,
+  "channels": [
+    "main",
+    "testing"
+  ],
+  "public_release_authorized": false
+}

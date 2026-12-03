@@ -1,8 +1,14 @@
 # Smooth Paramount
 
-Android TV app for Smooth Paramount (SmoothParamount). The current build is a placeholder leanback launcher, application id `com.agreewithscotty.smoothparamount`. Playback is not included. When sign-in is added, it is only for the account holder's own Paramount+ account.
+## Current development build
 
-- [Android TV source](source/android-tv/README.md)
+Version **0.2.0-native-private** implements native US Paramount+ sign-in, authenticated browsing and an Android Media3/Widevine player. The signed Android TV app reached configuration and activation-code creation with HTTP 200 and generated a real code; the test canceled without entering account credentials. **Completed account login and protected playback remain unverified.**
+
+- [Android TV source and verification limits](source/android-tv/README.md)
+- [Signed test APK](packages/android-tv/0.2.0/SmoothParamount-0.2.0-native-private.apk)
+- [Source archive and checksums](packages/android-tv/0.2.0/)
+
+Uploads are authorized for main and existing testing only. No release branch, public release, Pages change or publication workflow dispatch is included. Only these upload rules are shared with the other Android apps.
 
 ## Branches
 

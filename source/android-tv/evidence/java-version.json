@@ -1,0 +1,7 @@
+{
+  "checked_utc": "2026-12-03T01:41:31.634220+00:00",
+  "source": "https://github.com/adoptium/temurin27-binaries/releases/tag/jdk-27.0.1.1%2B4",
+  "version": "jdk-27.0.1.1+4",
+  "sha256": "e3e9ac4d0f9213ae8b79021063bcfe3111aabf42b94b9a28e836fe75e719fd87",
+  "outcome": "success"
+}

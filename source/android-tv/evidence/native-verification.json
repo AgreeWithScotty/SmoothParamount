@@ -1,0 +1,28 @@
+{
+  "operation_id": "d801068a-fb67-434b-abd1-6e145f0190ad",
+  "time_utc": "2026-12-03T04:38:16.651554+00:00",
+  "scope": "Actual signed native client on isolated Android TV; no account credentials entered; no activation UI saved",
+  "checks": {
+    "signed_apk_starts_native_signin_landing": true,
+    "native_email_password_form_and_password_mask": true,
+    "real_activation_operation_runs_in_app": true,
+    "real_http_stage_status_and_complete_report": true,
+    "report_has_no_sensitive_values_or_logging_failures": true,
+    "sign_in_cancel_is_available": true
+  },
+  "account_login_verified": false,
+  "protected_playback_verified": false,
+  "apk_sha256": "8d84f4e1e36371a17de3e166e7f19a1a25f8200d900aa0a47375354a923f8216",
+  "activation_outcome": "actual_code_generated",
+  "http_stages": [
+    {
+      "stage": "configuration",
+      "status": 200
+    },
+    {
+      "stage": "activation_code",
+      "status": 200
+    }
+  ],
+  "outcome": "success"
+}

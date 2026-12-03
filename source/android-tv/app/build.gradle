@@ -1,15 +1,37 @@
 plugins { id 'com.android.application' }
 android {
-    namespace 'com.agreewithscotty.smoothparamount'
-    compileSdk 35
+    namespace 'com.scotty.paramounttv'
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
+    buildToolsVersion '37.0.0'
     defaultConfig {
         applicationId 'com.agreewithscotty.smoothparamount'
         minSdk 26
-        targetSdk 35
-        versionCode 1
-        versionName '0.0.1-placeholder'
+        targetSdk 37
+        versionCode 2
+        versionName '0.2.0-native-private'
     }
-    buildTypes { release { minifyEnabled false } }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        privatePreview {
+            def keyProperties = rootProject.file('private-signing/signing.properties')
+            if (keyProperties.exists()) {
+                def secrets = new Properties()
+                keyProperties.withInputStream { secrets.load(it) }
+                storeFile rootProject.file('private-signing/paramount-preview.jks')
+                storePassword secrets.getProperty('password')
+                keyAlias 'private-preview'
+                keyPassword secrets.getProperty('password')
+            }
+        }
+    }
+    buildTypes { release { if (rootProject.file('private-signing/signing.properties').exists()) { signingConfig signingConfigs.privatePreview }; minifyEnabled false } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     lint { abortOnError true }
+}
+dependencies {
+    implementation 'androidx.annotation:annotation:1.11.0'
+    implementation 'androidx.media3:media3-exoplayer:1.11.1'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.11.1'
+    implementation 'androidx.media3:media3-exoplayer-dash:1.11.1'
+    implementation 'androidx.media3:media3-ui:1.11.1'
 }

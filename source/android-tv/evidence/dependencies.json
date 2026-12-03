@@ -1,0 +1,15 @@
+{
+  "checked_utc": "2026-12-03T04:23:59.330829+00:00",
+  "items": [
+    {
+      "artifact": "androidx.media3:media3-exoplayer",
+      "latest_stable": "1.11.1",
+      "source": "https://dl.google.com/dl/android/maven2/androidx/media3/media3-exoplayer/maven-metadata.xml"
+    },
+    {
+      "artifact": "androidx.annotation:annotation",
+      "latest_stable": "1.11.0",
+      "source": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation/maven-metadata.xml"
+    }
+  ]
+}

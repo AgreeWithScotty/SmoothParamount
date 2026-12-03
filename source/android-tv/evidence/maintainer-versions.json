@@ -1,0 +1,32 @@
+{
+  "checked_utc": "2026-12-03T01:45:03.418340+00:00",
+  "items": [
+    {
+      "name": "Gradle",
+      "source": "https://services.gradle.org/versions/current",
+      "latest_published": "9.9.3",
+      "outcome": "success"
+    },
+    {
+      "name": "Android Gradle Plugin",
+      "source": "https://dl.google.com/dl/android/maven2/com/android/tools/build/gradle/maven-metadata.xml",
+      "latest_published": "9.5.3",
+      "outcome": "success"
+    },
+    {
+      "name": "Temurin Windows JDK",
+      "source": "https://api.github.com/repos/adoptium/temurin27-binaries/releases?per_page=15",
+      "latest_published": "jdk-27.0.1.1+4",
+      "outcome": "success"
+    },
+    {
+      "name": "Android SDK",
+      "source": "https://dl.google.com/android/repository/repository2-3.xml",
+      "latest_published": {
+        "latest_numeric_platform": "platforms;android-37.2",
+        "build_tools": "build-tools;37.0.0"
+      },
+      "outcome": "success"
+    }
+  ]
+}
