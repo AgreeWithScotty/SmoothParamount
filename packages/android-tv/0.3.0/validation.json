@@ -1,0 +1,69 @@
+{
+  "time_utc": "2026-12-04T16:16:47.123157+00:00",
+  "release": "0.3.0-native-tv-private",
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "apk_sha256": "70d7848984de61132274c064ff3862abc7f1c81e0d93e23edf3959c9f19e7164",
+  "build": "success",
+  "signature": "verified",
+  "lint": {
+    "debug": {
+      "errors": 0,
+      "warnings": [
+        "UnusedAttribute",
+        "SetTextI18n",
+        "SetTextI18n",
+        "SetTextI18n",
+        "SetTextI18n",
+        "SetTextI18n",
+        "SetTextI18n"
+      ]
+    },
+    "release": {
+      "errors": 0,
+      "warnings": [
+        "UnusedAttribute",
+        "SetTextI18n",
+        "SetTextI18n",
+        "SetTextI18n",
+        "SetTextI18n",
+        "SetTextI18n",
+        "SetTextI18n"
+      ]
+    }
+  },
+  "signed_native_checks": {
+    "apk_contains_no_web_screen_assets": true,
+    "application_source_has_no_webview_or_browser_ui": true,
+    "actual_signed_upgrade_from_0_2": true,
+    "real_landing_uses_native_android_widgets": true,
+    "prior_diagnostics_survive_in_place_upgrade": true,
+    "real_tv_remote_opens_native_help_and_report": true,
+    "native_credentials_form_and_masked_password": true,
+    "real_provider_setup_and_explicit_cancellation": true,
+    "complete_native_report_without_logging_failures": true,
+    "remote_back_stays_in_native_app": true
+  },
+  "actual_activation_outcome": "actual_code_generated",
+  "actual_http_stages": [
+    {
+      "stage": "configuration",
+      "status": 200
+    },
+    {
+      "stage": "activation_code",
+      "status": 200
+    }
+  ],
+  "native_android_ui": true,
+  "webview_used": false,
+  "web_screen_assets": false,
+  "account_login_implemented": true,
+  "native_widevine_player_implemented": true,
+  "account_login_verified": false,
+  "protected_playback_verified": false,
+  "channels": [
+    "main",
+    "testing"
+  ],
+  "public_release_authorized": false
+}

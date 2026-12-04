@@ -1,6 +1,6 @@
-# Native client screen map — 0.2.0
+# Native client screen map — 0.3.0
 
-This supersedes the 0.1.0 prototype. Implemented code is distinct from verified authenticated service success.
+Every screen is native Android UI with TV remote controls. WebView and web screen assets have been removed. Implemented code is distinct from verified authenticated service success.
 
 | Screen | Implementation |
 |---|---|

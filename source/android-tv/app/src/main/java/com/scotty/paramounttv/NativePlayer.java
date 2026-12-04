@@ -23,6 +23,7 @@ final class NativePlayer {
     interface Listener {void progress(long position,boolean finished);void close();void report();}
     final FrameLayout view;
     private final ExoPlayer player;
+    private final PlayerView surface;
     private final ProviderTrace log;
     private final ProviderTrace.Op op=new ProviderTrace.Op("native_playback");
     private final Listener listener;
@@ -38,7 +39,7 @@ final class NativePlayer {
         DefaultDrmSessionManagerProvider protection=new DefaultDrmSessionManagerProvider();protection.setDrmHttpDataSourceFactory(licenses);
         player=new ExoPlayer.Builder(c).setMediaSourceFactory(new DefaultMediaSourceFactory(c).setDataSourceFactory(streams).setDrmSessionManagerProvider(protection)).build();
         player.setAudioAttributes(AudioAttributes.DEFAULT,true);player.setHandleAudioBecomingNoisy(true);
-        view=new FrameLayout(c);view.setBackgroundColor(Color.BLACK);PlayerView surface=new PlayerView(c);surface.setPlayer(player);surface.setShowSubtitleButton(true);surface.setShowNextButton(false);surface.setShowPreviousButton(false);view.addView(surface,new FrameLayout.LayoutParams(-1,-1));
+        view=new FrameLayout(c);view.setBackgroundColor(Color.BLACK);surface=new PlayerView(c);surface.setPlayer(player);surface.setShowSubtitleButton(true);surface.setShowNextButton(false);surface.setShowPreviousButton(false);view.addView(surface,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout error=new LinearLayout(c);error.setOrientation(LinearLayout.VERTICAL);error.setPadding(28,20,28,20);error.setBackgroundColor(0xee10192c);error.setVisibility(View.GONE);TextView text=new TextView(c);text.setTextColor(Color.WHITE);text.setTextSize(19);error.addView(text);Button report=new Button(c);report.setText("Diagnostic report");report.setOnClickListener(v->listener.report());error.addView(report);view.addView(error,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
         player.addListener(new Player.Listener(){
             @Override public void onPlaybackStateChanged(int state){log.event(op,"player_state",state==Player.STATE_ENDED?"success":"progress",ProviderTrace.obj("state",state));if(state==Player.STATE_ENDED){ended=true;listener.progress(player.getCurrentPosition(),true);error.setVisibility(View.VISIBLE);text.setText("Playback finished");}}
@@ -53,5 +54,6 @@ final class NativePlayer {
         timer.postDelayed(new Runnable(){@Override public void run(){if(released)return;long p=player.getCurrentPosition();boolean advanced=player.isPlaying()&&frame&&p>lastPosition;log.event(op,"playback_heartbeat",advanced?"success":"progress",ProviderTrace.obj("position_advanced",p>lastPosition,"is_playing",player.isPlaying(),"first_frame",frame,"drm_keys_loaded",drmAccepted));if(advanced)listener.progress(p,false);lastPosition=p;timer.postDelayed(this,15000);}},15000);
     }
     void pause(){if(!released)player.pause();}
+    void focus(){if(!released)surface.requestFocus();}
     void release(){if(released)return;released=true;timer.removeCallbacksAndMessages(null);if(frame&&player.getCurrentPosition()>0)listener.progress(player.getCurrentPosition(),ended);op.cancel();player.release();log.event(op,"player_closed",ended?"success":"cancel",ProviderTrace.obj("first_frame",frame,"drm_keys_loaded",drmAccepted,"ended",ended));}
 }

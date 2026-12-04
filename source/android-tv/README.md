@@ -1,10 +1,10 @@
 # Smooth Paramount — Android TV
 
-Version **0.2.0-native-private** implements an in-app US Paramount+ account client and native Media3/Widevine playback. It replaces the browsing-only 0.1.0 prototype. Watch actions do not open another app.
+Version **0.3.0-native-tv-private** implements an in-app US Paramount+ account client and native Media3/Widevine playback. All screens now use native Android Views: menus, grids, search inputs, dialogs, focus and scrolling. The APK has no WebView or HTML/JavaScript/CSS screens. Watch actions stay in the native player.
 
 ## Install
 
-Install `../../packages/android-tv/0.2.0/SmoothParamount-0.2.0-native-private.apk` on Android TV / Google TV, Android 8 or later with an updated Android System WebView. App label: **Smooth Paramount**. Repository application ID: `com.agreewithscotty.smoothparamount`. The historical browsing prototype used a different ID.
+Install `../../packages/android-tv/0.3.0/SmoothParamount-0.3.0-native-tv-private.apk` on Android TV / Google TV, Android 8 or later. App label: **Smooth Paramount**. Repository application ID: `com.agreewithscotty.smoothparamount`. The historical browsing prototype used a different ID.
 
 Use your own subscription. Enter credentials only in the TV app, or use the app’s real activation code at `paramountplus.com/androidtv`. Never post passwords or codes in chat/reports.
 
@@ -24,13 +24,13 @@ Recovery, billing, subscription/device administration and profile creation remai
 
 ## Verification limitation
 
-**Authenticated login and protected playback are not yet verified.** Their native code paths are implemented. The desktop’s actual anonymous configuration request returned HTTP 406 (160-byte HTML response); no account was supplied. The signed Android TV run returned HTTP 200 for configuration and activation-code creation and generated a real TV code, then canceled. No activation UI values were saved. Its exact result is in `evidence/integration-0.2.0/native-verification.json`. Do not substitute simulated accounts, catalog responses or playback as proof.
+**Authenticated login and protected playback are not yet verified.** Their native code paths are implemented. The desktop’s actual anonymous configuration request returned HTTP 406 (160-byte HTML response); no account was supplied. The signed Android TV run returned HTTP 200 for configuration and activation-code creation and generated a real TV code, then canceled. No activation UI values were saved. Its exact result is in `evidence/native-verification.json`. Do not substitute simulated accounts, catalog responses or playback as proof.
 
-The 0.1.0 prototype reports are historical and do not validate 0.2.0. See `design/SCREEN_COVERAGE.md` for remaining coverage. Only an actual authenticated account response and granted DRM/decoded-frame/playing evidence can establish service success.
+The 0.1.0 and 0.2.0 reports are historical; the current native-only UI has separate signed APK/upgrade/remote verification. See `design/SCREEN_COVERAGE.md` for remaining coverage. Only an actual authenticated account response and granted DRM/decoded-frame/playing evidence can establish service success.
 
 ## Security and diagnostics
 
-The WebView renders packaged UI only. Credentials, codes, account cookies and playback URLs stay native; JavaScript receives short-lived opaque references. Session/bookmarks/history are encrypted. Artwork gets no account cookies. Media authorization is limited to the returned origin; license redirects to another origin fail. Normal TLS validation remains enabled.
+The interface is implemented in native Android widgets. No web renderer, JavaScript bridge, browser app or hosted website is used. Credentials, codes, account cookies and playback URLs stay in native code. Session/bookmarks/history are encrypted. Artwork gets no account cookies. Media authorization is limited to the returned origin; license redirects to another origin fail. Normal TLS validation remains enabled.
 
 Reports omit passwords, codes, token/cookie values, query values, email and account/profile IDs. Media paths are redacted. Explicit success/cancel/failure and logging failures are recorded. Open **Help & diagnostics** before sign-in or **Settings** afterward. The emulator previously canceled document export; report viewing and clipboard copy are independent available paths. A canceled export is not a file-transfer success.
 

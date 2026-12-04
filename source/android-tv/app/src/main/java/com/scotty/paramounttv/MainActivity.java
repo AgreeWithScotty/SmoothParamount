@@ -6,6 +6,11 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.LruCache;
+import android.widget.ImageView;
+import android.widget.Toast;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Build;
@@ -22,23 +27,17 @@ import android.os.Handler;
 import android.os.Looper;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import android.webkit.JavascriptInterface;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
-import android.webkit.WebChromeClient;
-import android.webkit.ConsoleMessage;
 import org.json.JSONObject;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
-/** Local TV interface. Remote pages never load in this bridge-enabled WebView. */
+/** Native Android TV Activity: Android Views, in-app authentication and Media3 playback. */
 public final class MainActivity extends Activity {
-    private static final String ORIGIN = "https://appassets.androidplatform.net";
     private static final int EXPORT = 41;
-    private WebView web;
+    private NativeTvUi tv;
+    private final ExecutorService artworkWorkers=Executors.newFixedThreadPool(2);
+    private final LruCache<String,Bitmap> artworkCache=new LruCache<String,Bitmap>(16*1024*1024){@Override protected int sizeOf(String key,Bitmap bitmap){return bitmap.getByteCount();}};
     private FrameLayout root;
     private ProviderTrace providerLog;
     private ParamountApi api;
@@ -47,109 +46,55 @@ public final class MainActivity extends Activity {
     private ProviderTrace.Op authOperation,browseOperation;
     private AlertDialog authDialog;
     private NativePlayer player;
-    private boolean restoreAttempted,destroyed;
+    private boolean destroyed;
     private final String operationId = UUID.randomUUID().toString();
     private final long started = SystemClock.elapsedRealtime();
     private boolean loggingFailure;
     private String exportAttempt;
-    private static final Map<String,String> ROUTES = new HashMap<>();
-    static {
-        ROUTES.put("signin","https://www.paramountplus.com/account/signin/");
-        ROUTES.put("signup","https://www.paramountplus.com/");
-        ROUTES.put("account","https://www.paramountplus.com/account/");
-        ROUTES.put("help","https://help.paramountplus.com/");
-        ROUTES.put("recovery","https://www.paramountplus.com/account/signin/");
-        ROUTES.put("devices","https://www.paramountplus.com/account/");
-        ROUTES.put("activation","https://www.paramountplus.com/androidtv/");
-    }
-    @SuppressLint("SetJavaScriptEnabled")
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         providerLog=new ProviderTrace(this);api=new ParamountApi(this,providerLog);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-        web = new WebView(this);
-        web.setBackgroundColor(0xff070b16);
-        web.getSettings().setJavaScriptEnabled(true);
-        web.getSettings().setDomStorageEnabled(true);
-        web.getSettings().setAllowFileAccess(false);
-        web.getSettings().setAllowContentAccess(false);
-        web.getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        web.addJavascriptInterface(new Bridge(), "TV");
-        web.setWebViewClient(new WebViewClient() {
-            @Override public void onPageFinished(WebView view,String url){if(!restoreAttempted){restoreAttempted=true;providerCommand("restore","");}}
-            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return true; }
-            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
-                Uri uri = req.getUrl();
-                if (!ORIGIN.equals(uri.getScheme()+"://"+uri.getHost())) return denied();
-                String path = uri.getPath();
-                if (path == null || path.contains("..") || !path.startsWith("/assets/")) return denied();
-                String asset = path.substring(8);
-                if(asset.startsWith("provider-image/"))return providerImage(asset.substring(15));
-                try {
-                    String mime = asset.endsWith(".js") ? "text/javascript" : asset.endsWith(".css") ? "text/css" : asset.endsWith(".jpg") ? "image/jpeg" : "text/html";
-                    return new WebResourceResponse(mime,"UTF-8",getAssets().open(asset));
-                } catch (IOException e) {
-                    event("asset",UUID.randomUUID().toString(),"failure","ASSET_NOT_FOUND",e);
-                    return denied();
-                }
-            }
+        tv=new NativeTvUi(this,new NativeTvUi.Listener(){
+            @Override public void command(String action,String reference){providerCommand(action,reference);}
+            @Override public void signIn(){showSignInOptions();}
+            @Override public void cancel(){if(browseOperation!=null)browseOperation.cancel();}
+            @Override public void report(){showReport();}
+            @Override public void artwork(String reference,ImageView target){loadArtwork(reference,target);}
+            @Override public void event(String code){MainActivity.this.event("native_ui",UUID.randomUUID().toString(),"success",code,null);}
         });
-        web.setWebChromeClient(new WebChromeClient() {
-            @Override public boolean onConsoleMessage(ConsoleMessage msg) {
-                if (msg.messageLevel()==ConsoleMessage.MessageLevel.ERROR) event("javascript",UUID.randomUUID().toString(),"failure","JS_ERROR_LINE_"+msg.lineNumber(),null);
-                return true;
-            }
-        });
-        root=new FrameLayout(this);root.addView(web,new FrameLayout.LayoutParams(-1,-1));setContentView(root);
-        if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::remoteBack);
-        web.loadUrl(ORIGIN+"/assets/index.html");
-        web.requestFocus();
-        event("startup",UUID.randomUUID().toString(),"success","LOCAL_INTERFACE",null);
+        root=new FrameLayout(this);root.addView(tv.view,new FrameLayout.LayoutParams(-1,-1));setContentView(root);
+        if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::remoteBack);
+        event("startup",UUID.randomUUID().toString(),"success","NATIVE_ANDROID_TV_ACTIVITY",null);
+        providerCommand("restore","");
     }
-    private WebResourceResponse denied() { return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",Collections.emptyMap(),new ByteArrayInputStream(new byte[0])); }
     private synchronized void event(String stage,String attempt,String outcome,String code,Throwable error) {
         try {
             JSONObject row = new JSONObject();
             row.put("time_utc",java.time.Instant.now().toString()); row.put("release",BuildConfig.VERSION_NAME);
             row.put("operation_id",operationId);row.put("attempt_id",attempt);row.put("stage",stage);
             row.put("elapsed_ms",SystemClock.elapsedRealtime()-started);row.put("outcome",outcome);row.put("code",code);
-            row.put("environment", "Android API "+Build.VERSION.SDK_INT+"; WebView "+(WebView.getCurrentWebViewPackage()==null?"unavailable":WebView.getCurrentWebViewPackage().versionName));
+            row.put("environment", "Android API "+Build.VERSION.SDK_INT+"; native Android Views; "+Build.MODEL);
             row.put("http_status",JSONObject.NULL);row.put("route_chain",new org.json.JSONArray());
-            row.put("protocol","packaged_ui_or_external_activity; no provider HTTP request");
+            row.put("protocol","native_android_view_event; provider HTTP stages are in provider report");
             row.put("server_error","not_applicable");row.put("logging_failure",loggingFailure);
             if(error!=null){row.put("exception",error.getClass().getSimpleName());row.put("location",error.getStackTrace().length>0?error.getStackTrace()[0].toString():"unknown");}
             File file = new File(getFilesDir(),"diagnostics.jsonl");
             if(file.length()>512_000) { File old = new File(getFilesDir(),"diagnostics.previous.jsonl"); if(old.exists()&&!old.delete()) throw new IOException("Cannot rotate previous report"); if(!file.renameTo(old))throw new IOException("Cannot rotate report"); }
             try(FileOutputStream out=new FileOutputStream(file,true)){out.write((row+"\n").getBytes(StandardCharsets.UTF_8));}
-        } catch(Exception e){loggingFailure=true;Log.e("ParamountTVDiagnostics","REPORT_WRITE_FAILED",e);runOnUiThread(()->{if(web!=null)web.evaluateJavascript("window.nativeNotice && window.nativeNotice('REPORT_WRITE_FAILED')",null);});}
+        } catch(Exception e){loggingFailure=true;Log.e("ParamountTVDiagnostics","REPORT_WRITE_FAILED",e);runOnUiThread(()->notice("REPORT_WRITE_FAILED"));}
     }
-    private void notice(String code) { web.evaluateJavascript("window.nativeNotice("+JSONObject.quote(code)+")",null); }
-    private void openRoute(String key) {
-        String attempt=UUID.randomUUID().toString();
-        if(!ROUTES.containsKey(key)){event("external_route",attempt,"failure","ROUTE_NOT_ALLOWED",null);notice("ROUTE_NOT_ALLOWED");return;}
-        try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(ROUTES.get(key))));event("external_route",attempt,"success","EXTERNAL_PAGE_DISPATCHED_"+key.toUpperCase(Locale.ROOT),null); }
-        catch(Exception e){event("external_route",attempt,"failure","NO_BROWSER",e);notice("NO_BROWSER");}
-    }
-    public final class Bridge {
-        @JavascriptInterface public void signIn(){runOnUiThread(()->showSignInOptions());}
-        @JavascriptInterface public void provider(String action,String arg){runOnUiThread(()->providerCommand(action,arg));}
-        @JavascriptInterface public void cancelProvider(){runOnUiThread(()->{if(browseOperation!=null)browseOperation.cancel();});}
-        @JavascriptInterface public void open(String route) {runOnUiThread(()->openRoute(route));}
-        @JavascriptInterface public void openOfficialApp() {runOnUiThread(()->{
-            String attempt=UUID.randomUUID().toString();
-            try {
-                Intent intent=getPackageManager().getLeanbackLaunchIntentForPackage("com.cbs.ott");
-                if(intent==null)intent=getPackageManager().getLaunchIntentForPackage("com.cbs.ott");
-                if(intent==null){event("official_app",attempt,"failure","OFFICIAL_APP_NOT_INSTALLED",null);notice("OFFICIAL_APP_NOT_INSTALLED");return;}
-                startActivity(intent);event("official_app",attempt,"success","OFFICIAL_APP_DISPATCHED_PLAYBACK_UNVERIFIED",null);
-            } catch(Exception e){event("official_app",attempt,"failure","APP_LAUNCH_FAILED",e);notice("APP_LAUNCH_FAILED");}
-        });}
-        @JavascriptInterface public void record(String stage,String outcome,String code) {
-            // Only fixed event identifiers accepted: no user text, names, searches, PINs or URLs.
-            if(stage!=null&&outcome!=null&&code!=null&&stage.matches("[a-z_]{1,40}")&&outcome.matches("success|failure|cancel|blocked")&&code.matches("[A-Z_]{1,70}"))event(stage,UUID.randomUUID().toString(),outcome,code,null);
+    private void notice(String code) {
+        String message;
+        switch(code){
+            case "REPORT_COPIED":message="Diagnostic report copied.";break;
+            case "EXPORT_COMPLETE":message="Complete diagnostic report saved.";break;
+            case "EXPORT_CANCELED":message="Report export canceled.";break;
+            case "NO_DOCUMENT_PICKER":message="No document picker is available. Use Copy report.";break;
+            case "REPORT_WRITE_FAILED":message="Diagnostics could not be saved. See Android logcat.";break;
+            default:message="The action failed. Open the diagnostic report.";
         }
-        @JavascriptInterface public void exportReport() {runOnUiThread(()->showReport());}
-        @JavascriptInterface public void exit() {runOnUiThread(()->finish());}
+        Toast.makeText(this,message,Toast.LENGTH_LONG).show();
     }
     private String readReport() throws IOException {
         StringBuilder result=new StringBuilder();
@@ -200,8 +145,8 @@ public final class MainActivity extends Activity {
     // API 33+ uses the registered callback above. This override supports TV remotes on API 26–32.
     @SuppressLint("GestureBackNavigation")
     @Override public void onBackPressed(){remoteBack();}
-    private void remoteBack(){if(player!=null){closePlayer();return;}web.evaluateJavascript("window.tvBack && window.tvBack()",null);}
-    private void callback(JSONObject result){if(!destroyed&&web!=null)web.evaluateJavascript("window.providerResult && window.providerResult("+result+")",null);}
+    private void remoteBack(){if(player!=null){closePlayer();return;}tv.back();}
+    private void callback(JSONObject result){if(!destroyed&&tv!=null)tv.receive(result);}
     private void providerFailure(ProviderTrace.Op op,Exception error){providerLog.event(op,op.kind,op.canceled?"cancel":"failure",ProviderTrace.obj("exception",ProviderTrace.error(error),"code",error instanceof ParamountApi.Failure?((ParamountApi.Failure)error).code:"REQUEST_FAILED","http_status",error instanceof ParamountApi.Failure?((ParamountApi.Failure)error).http:null));if(op.canceled)return;String code=error instanceof ParamountApi.Failure?((ParamountApi.Failure)error).code:"REQUEST_FAILED";int status=error instanceof ParamountApi.Failure?((ParamountApi.Failure)error).http:0;main.post(()->callback(ProviderTrace.obj("type","error","code",code,"http_status",status,"operation",op.kind)));}
     private void providerCommand(String action,String arg){
         if(destroyed||arg==null||arg.length()>500)return;
@@ -232,6 +177,7 @@ public final class MainActivity extends Activity {
         }catch(Exception e){providerFailure(op,e);}});
     }
     private void showSignInOptions(){
+        if(browseOperation!=null)browseOperation.cancel();
         cancelAuth();
         new AlertDialog.Builder(this).setTitle("Sign in to Paramount+").setMessage("Sign in with your own Paramount+ account. Account credentials stay in the app/provider interface.")
             .setPositiveButton("TV activation code",(d,w)->beginCodeSignIn())
@@ -263,11 +209,28 @@ public final class MainActivity extends Activity {
             @Override public void progress(long position,boolean finished){ProviderTrace.Op op=new ProviderTrace.Op("progress");worker.execute(()->{try{api.progress(op,plan,position,finished);}catch(Exception e){providerLog.event(op,"progress_sync","failure",ProviderTrace.obj("exception",ProviderTrace.error(e)));}});callback(ProviderTrace.obj("type","progress","position_ms",position,"finished",finished));}
             @Override public void close(){closePlayer();}
             @Override public void report(){showReport();}
-        });web.setVisibility(View.GONE);root.addView(player.view,new FrameLayout.LayoutParams(-1,-1));}
-    private void closePlayer(){if(player==null)return;NativePlayer old=player;player=null;old.release();root.removeView(old.view);web.setVisibility(View.VISIBLE);web.requestFocus();}
-    private WebResourceResponse providerImage(String handle){
-        ProviderTrace.Op op=new ProviderTrace.Op("artwork");try{String url=api.artwork(handle);if(url.isEmpty())return denied();for(int hop=0;hop<4;hop++){java.net.URI u=java.net.URI.create(url);String host=u.getHost();if(!ParamountApi.https(url)||!(host.equals("www.paramountplus.com")||host.endsWith(".cbsig.net")||host.endsWith(".paramount.tech")))return denied();java.net.HttpURLConnection c=(java.net.HttpURLConnection)u.toURL().openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(15000);try{int status=c.getResponseCode();if(status>=300&&status<400){url=u.resolve(c.getHeaderField("Location")).toString();continue;}providerLog.event(op,"artwork_http",status==200?"success":"failure",ProviderTrace.obj("http_status",status,"route",ProviderTrace.route(url)));if(status!=200)return denied();String mime=c.getContentType();if(mime==null||!mime.startsWith("image/"))return denied();byte[] bytes=ParamountApi.readBounded(c.getInputStream(),6*1024*1024);return new WebResourceResponse(mime,null,new ByteArrayInputStream(bytes));}finally{c.disconnect();}}}catch(Exception e){providerLog.event(op,"artwork","failure",ProviderTrace.obj("exception",ProviderTrace.error(e)));}return denied();
+        });tv.playerStarted();tv.view.setVisibility(View.GONE);root.addView(player.view,new FrameLayout.LayoutParams(-1,-1));player.view.post(()->{if(player!=null)player.focus();});}
+    private void closePlayer(){if(player==null)return;NativePlayer old=player;player=null;old.release();root.removeView(old.view);tv.view.setVisibility(View.VISIBLE);tv.playerClosed();}
+    private void loadArtwork(String handle,ImageView target){
+        Bitmap cached=artworkCache.get(handle);if(cached!=null){target.setImageBitmap(cached);return;}
+        artworkWorkers.execute(()->{ProviderTrace.Op op=new ProviderTrace.Op("artwork");try{
+            String url=api.artwork(handle);if(url.isEmpty())return;
+            for(int hop=0;hop<4;hop++){
+                java.net.URI uri=java.net.URI.create(url);String host=uri.getHost();
+                if(!ParamountApi.https(url)||!(host.equals("www.paramountplus.com")||host.endsWith(".cbsig.net")||host.endsWith(".paramount.tech")))throw new IOException("Artwork origin rejected");
+                java.net.HttpURLConnection connection=(java.net.HttpURLConnection)uri.toURL().openConnection();connection.setInstanceFollowRedirects(false);connection.setConnectTimeout(10000);connection.setReadTimeout(15000);
+                try{
+                    int status=connection.getResponseCode();
+                    if(status>=300&&status<400){String location=connection.getHeaderField("Location");if(location==null)throw new IOException("Artwork redirect missing");url=uri.resolve(location).toString();continue;}
+                    providerLog.event(op,"artwork_http",status==200?"success":"failure",ProviderTrace.obj("http_status",status,"route",ProviderTrace.route(url),"content_type",connection.getContentType()));
+                    if(status!=200)return;
+                    if(connection.getContentType()==null||!connection.getContentType().startsWith("image/"))throw new IOException("Artwork response is not an image");
+                    byte[] bytes=ParamountApi.readBounded(connection.getInputStream(),6*1024*1024);Bitmap bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.length);if(bitmap==null)throw new IOException("Artwork decode failed");artworkCache.put(handle,bitmap);
+                    main.post(()->{if(!destroyed&&handle.equals(target.getTag()))target.setImageBitmap(bitmap);});return;
+                }finally{connection.disconnect();}
+            }throw new IOException("Artwork redirect limit");
+        }catch(Exception error){providerLog.event(op,"artwork","failure",ProviderTrace.obj("exception",ProviderTrace.error(error)));}});
     }
     @Override protected void onStop(){cancelAuth();if(player!=null)player.pause();super.onStop();}
-    @Override protected void onDestroy(){destroyed=true;cancelAuth();if(browseOperation!=null)browseOperation.cancel();closePlayer();main.removeCallbacksAndMessages(null);worker.shutdownNow();if(web!=null){web.removeJavascriptInterface("TV");web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onDestroy(){destroyed=true;cancelAuth();if(browseOperation!=null)browseOperation.cancel();closePlayer();main.removeCallbacksAndMessages(null);worker.shutdownNow();artworkWorkers.shutdownNow();artworkCache.evictAll();super.onDestroy();}
 }

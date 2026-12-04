@@ -1,5 +1,7 @@
 # Smooth Paramount Android TV
 
+- User explicitly requires a native Android television application. All screens use Android Views, native dialogs and remote focus. Do not reintroduce WebView, HTML/JavaScript/CSS app screens, browser playback or official-app playback handoff. Deliver the installable APK directly in chat; GitHub is the source/test package destination, not the product UI.
+
 - User requires an actual streaming app: implement in-app account sign-in, live provider browsing and native protected playback. Do not stop at a browsing prototype or use an official-app handoff as its replacement.
 - User clarified: only the GitHub upload rules are shared with the neighboring Android apps. Do not import their service-specific UI, navigation, styling, loading-text or product behavior rules. Paramount keeps its own design. Root privacy/diagnostics/current-version preferences apply independently. Keep neighboring app source and the Disney arc untouched.
 - Repository: AgreeWithScotty/SmoothParamount. User authorizes source and signed test APK uploads to main and the existing testing branch, including while the repository is public. Never update release, create distribution releases, dispatch publication workflows or alter public Pages under this authorization.

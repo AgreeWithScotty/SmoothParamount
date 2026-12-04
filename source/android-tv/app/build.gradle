@@ -7,8 +7,8 @@ android {
         applicationId 'com.agreewithscotty.smoothparamount'
         minSdk 26
         targetSdk 37
-        versionCode 2
-        versionName '0.2.0-native-private'
+        versionCode 3
+        versionName '0.3.0-native-tv-private'
     }
     buildFeatures { buildConfig true }
     signingConfigs {
