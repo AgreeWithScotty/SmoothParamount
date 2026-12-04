@@ -1,5 +1,7 @@
 # Native client screen map — 0.3.0
 
+0.4.0 replaces this map. The current screens, focus, and remote keys are in `/docs/SPEC.md`. The notes below are the 0.3.0 record.
+
 Every screen is native Android UI with TV remote controls. WebView and web screen assets have been removed. Implemented code is distinct from verified authenticated service success.
 
 | Screen | Implementation |

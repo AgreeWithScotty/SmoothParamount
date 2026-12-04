@@ -1,10 +1,10 @@
 # Smooth Paramount — Android TV
 
-Version **0.3.0-native-tv-private** implements an in-app US Paramount+ account client and native Media3/Widevine playback. All screens now use native Android Views: menus, grids, search inputs, dialogs, focus and scrolling. The APK has no WebView or HTML/JavaScript/CSS screens. Watch actions stay in the native player.
+Version **0.4.0-compose-tv-private** is the US Paramount+ account client in Kotlin and Jetpack Compose for TV, with Media3/Widevine playback. Screens, focus, and the onn remote are specified in `/docs/SPEC.md`. The service routes are in `/docs/SERVICE.md`. The APK has no WebView. Watch actions stay in the Media3 player.
 
 ## Install
 
-Install `../../packages/android-tv/0.3.0/SmoothParamount-0.3.0-native-tv-private.apk` on Android TV / Google TV, Android 8 or later. App label: **Smooth Paramount**. Repository application ID: `com.agreewithscotty.smoothparamount`. The historical browsing prototype used a different ID.
+Install `../../packages/android-tv/0.4.0/SmoothParamount-0.4.0-compose-tv-private.apk` on Android TV / Google TV, Android 8 or later. App label: **Smooth Paramount**. Repository application ID: `com.agreewithscotty.smoothparamount`. The historical browsing prototype used a different ID. The 0.4.0 test APK is signed with the debug keystore when the private preview key is not on the build machine, so it will not replace an install signed with the 0.3.0 private key.
 
 Use your own subscription. Enter credentials only in the TV app, or use the app’s real activation code at `paramountplus.com/androidtv`. Never post passwords or codes in chat/reports.
 
@@ -24,7 +24,7 @@ Recovery, billing, subscription/device administration and profile creation remai
 
 ## Verification limitation
 
-**Authenticated login and protected playback are not yet verified.** Their native code paths are implemented. The desktop’s actual anonymous configuration request returned HTTP 406 (160-byte HTML response); no account was supplied. The signed Android TV run returned HTTP 200 for configuration and activation-code creation and generated a real TV code, then canceled. No activation UI values were saved. Its exact result is in `evidence/native-verification.json`. Do not substitute simulated accounts, catalog responses or playback as proof.
+**Authenticated login and protected playback are not verified.** The activation screen reaches a real code (HTTP 200) and is canceled without saving it. Catalog lists that do not need an account were loaded from Paramount+ on an API 34 TV emulator: home rows, show groups, a full movie genre, seasons, episodes, live channels, a channel’s listings, sports, collections, and search. Compose UI tests drive the D-pad through every screen with a fake catalog. Do not treat that fake catalog, or a prepared player, as account or playback proof.
 
 The 0.1.0 and 0.2.0 reports are historical; the current native-only UI has separate signed APK/upgrade/remote verification. See `design/SCREEN_COVERAGE.md` for remaining coverage. Only an actual authenticated account response and granted DRM/decoded-frame/playing evidence can establish service success.
 

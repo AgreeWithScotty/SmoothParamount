@@ -1,0 +1,20 @@
+{
+  "time_utc": "2026-12-04T17:14:00Z",
+  "release": "0.4.0-compose-tv-private",
+  "account": false,
+  "playback": false,
+  "unit_live_tests": "LiveCatalogTest 3 passed: horror genre walked to numFound, Yellowjackets seasons and episode pages matched itemCount, home rows and the Sports group matched reported totals",
+  "emulator_api_34_tv": {
+    "home_rows": 42,
+    "show_groups": 14,
+    "dramas": 175,
+    "horror_movies": 49,
+    "yellowjackets_seasons": "1:10 2:9 3:10 4:3",
+    "season_1_episodes_shown": 10,
+    "sports_rows": 91,
+    "live_rows": 47,
+    "wusa_guide_rows": 489,
+    "collection_brands": ["CBS", "BET", "Showtime", "Nickelodeon"],
+    "activation": "code screen reached, code redacted, canceled"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "time_utc": "2026-12-04T17:14:00Z",
+  "release": "0.4.0-compose-tv-private",
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "apk_sha256": "4dcca57b5eb313ed3b314e8b023428e99a967038e48c47c475a6f44f39fc77da",
+  "signature": "android-debug",
+  "private_preview_keystore_present": false,
+  "emulator": "android-34 android-tv x86, 1920x1080",
+  "unit_tests": {
+    "PageWalkerTest": 5,
+    "ParseTest": 7,
+    "LiveCatalogTest": 3,
+    "failures": 0
+  },
+  "connected_ui_test": {
+    "dPadWalksEveryScreenAndRestoresFocus": "passed"
+  },
+  "live_catalog_without_account": {
+    "home_rows": 42,
+    "show_groups": 14,
+    "dramas": 175,
+    "horror_movies": 49,
+    "yellowjackets_seasons": [10, 9, 10, 3],
+    "yellowjackets_season_1_episodes": 10,
+    "sports_rows": 91,
+    "live_channel_rows": 47,
+    "wusa_listings": 489,
+    "brand_hubs": 7
+  },
+  "account_login_verified": false,
+  "protected_playback_verified": false,
+  "public_release_authorized": false
+}

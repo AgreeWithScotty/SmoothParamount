@@ -1,4 +1,7 @@
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
 android {
     namespace 'com.scotty.paramounttv'
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -7,10 +10,11 @@ android {
         applicationId 'com.agreewithscotty.smoothparamount'
         minSdk 26
         targetSdk 37
-        versionCode 3
-        versionName '0.3.0-native-tv-private'
+        versionCode 4
+        versionName '0.4.0-compose-tv-private'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
-    buildFeatures { buildConfig true }
+    buildFeatures { buildConfig true; compose true }
     signingConfigs {
         privatePreview {
             def keyProperties = rootProject.file('private-signing/signing.properties')
@@ -24,14 +28,37 @@ android {
             }
         }
     }
-    buildTypes { release { if (rootProject.file('private-signing/signing.properties').exists()) { signingConfig signingConfigs.privatePreview }; minifyEnabled false } }
+    buildTypes {
+        release {
+            if (rootProject.file('private-signing/signing.properties').exists()) {
+                signingConfig signingConfigs.privatePreview
+            } else {
+                signingConfig signingConfigs.debug
+            }
+            minifyEnabled false
+        }
+    }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     lint { abortOnError true }
+    packaging { resources { excludes += ['META-INF/DEPENDENCIES', 'META-INF/LICENSE', 'META-INF/LICENSE.txt', 'META-INF/NOTICE', 'META-INF/NOTICE.txt'] } }
 }
 dependencies {
-    implementation 'androidx.annotation:annotation:1.11.0'
+    implementation project(':catalog')
+    implementation platform('androidx.compose:compose-bom:2026.12.00')
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.tv:tv-material:1.1.0'
+    implementation 'androidx.tv:tv-foundation:1.0.0'
+    implementation 'androidx.activity:activity-compose:1.10.1'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
     implementation 'androidx.media3:media3-exoplayer:1.11.1'
     implementation 'androidx.media3:media3-exoplayer-hls:1.11.1'
     implementation 'androidx.media3:media3-exoplayer-dash:1.11.1'
     implementation 'androidx.media3:media3-ui:1.11.1'
+    androidTestImplementation platform('androidx.compose:compose-bom:2026.12.00')
+    androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.uiautomator:uiautomator:2.3.0'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }

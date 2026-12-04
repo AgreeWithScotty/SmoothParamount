@@ -1,0 +1,745 @@
+package com.scotty.paramounttv.catalog
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.net.CookieManager
+import java.net.CookiePolicy
+import java.net.HttpCookie
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+
+/**
+ * US Paramount+ apps-api. Playback uses only the session-token manifest and license
+ * the service returns for the selected content id. No alternate CDN is constructed.
+ */
+class ParamountClient(private val userAgent: String) {
+    private val cookies = CookieManager(null, CookiePolicy.ACCEPT_ORIGINAL_SERVER)
+    private val log = ArrayList<String>()
+    private val liveFallbacks = HashMap<String, String>()
+    private val dmaTokens = HashMap<String, String>()
+    @Volatile var connection: HttpURLConnection? = null
+    var deviceId: String = randomDevice()
+    var locale: String = "en-us"
+    var account: JSONObject? = null
+    private var challenge: JSONObject? = null
+
+    val signedIn: Boolean get() = account != null
+    val profileName: String get() = account?.optJSONObject("activeProfile")?.text("name") ?: ""
+
+    fun cancel() { connection?.disconnect() }
+    fun diagnostics(): String = synchronized(log) { log.joinToString("\n") }
+
+    fun clearAccount() {
+        account = null
+        challenge = null
+        cookies.cookieStore.removeAll()
+        liveFallbacks.clear()
+        dmaTokens.clear()
+    }
+
+    fun exportCookies(): JSONArray {
+        val list = JSONArray()
+        for (cookie in cookies.cookieStore.cookies) {
+            if (cookie.hasExpired()) continue
+            list.put(JSONObject()
+                .put("name", cookie.name)
+                .put("value", cookie.value)
+                .put("domain", cookie.domain ?: "www.paramountplus.com")
+                .put("path", cookie.path ?: "/"))
+        }
+        return list
+    }
+
+    fun importCookies(list: JSONArray) {
+        cookies.cookieStore.removeAll()
+        for (i in 0 until list.length()) {
+            val row = list.getJSONObject(i)
+            val cookie = HttpCookie(row.getString("name"), row.getString("value"))
+            cookie.domain = row.getString("domain")
+            cookie.path = row.optString("path", "/")
+            cookie.secure = true
+            cookies.cookieStore.add(URI.create(ROOT), cookie)
+        }
+    }
+
+    fun bootstrap() {
+        val response = get("/v2.0/androidphone/app/status.json", emptyMap(), "configuration")
+        val app = response.getJSONObject("appVersion")
+        if (!app.optBoolean("availableInRegion") || !app.text("clientRegion").equals("US", true)) {
+            throw ApiException("configuration", "US_SERVICE_UNAVAILABLE_IN_REGION", 0)
+        }
+        val locales = response.optJSONArray("localesSupport")
+        if (locales != null) {
+            for (i in 0 until locales.length()) {
+                val row = locales.optJSONObject(i) ?: continue
+                if (row.optBoolean("isDefaultLanguage")) locale = row.text("lang").ifBlank { "en-us" }
+            }
+        }
+    }
+
+    fun beginCode(): CodeStart {
+        clearAccount()
+        bootstrap()
+        val body = post("/v2.0/androidtv/ott/auth/code.json", mapOf("deviceId" to deviceId), "activation_code")
+        val code = body.text("activationCode")
+        if (code.isEmpty() || body.text("deviceToken").isEmpty()) throw ApiException("activation_code", "CODE_NOT_RETURNED", 0)
+        challenge = body
+        val interval = body.optLong("retryInterval", 5).coerceIn(2, 30) * 1000
+        val ttl = body.optLong("retryDuration", 600).coerceIn(60, 900) * 1000
+        return CodeStart(code, interval, ttl)
+    }
+
+    fun pollCode(): Boolean {
+        val pending = challenge ?: throw ApiException("activation_status", "NO_ACTIVATION", 0)
+        val result = post(
+            "/v2.0/androidtv/ott/auth/status.json",
+            mapOf(
+                "deviceId" to deviceId,
+                "activationCode" to pending.getString("activationCode"),
+                "deviceToken" to pending.getString("deviceToken"),
+            ),
+            "activation_status",
+            tolerate = true,
+        )
+        if (result.optBoolean("regenerateCode")) throw ApiException("activation_status", "ACTIVATION_CODE_EXPIRED", 0)
+        if (!result.optBoolean("success")) return false
+        verify()
+        return true
+    }
+
+    fun password(email: String, password: String) {
+        clearAccount()
+        bootstrap()
+        post(
+            "/v2.0/androidtv/auth/login.json",
+            mapOf("j_username" to email, "j_password" to password, "deviceId" to deviceId),
+            "account_login",
+        )
+        verify()
+    }
+
+    fun verify() {
+        val body = get("/v3.0/androidtv/login/status.json", emptyMap(), "account_status")
+        val active = body.optJSONObject("activeProfile")
+        if (active == null || active.text("id").isEmpty() || body.optJSONArray("accountProfiles") == null) {
+            account = null
+            throw ApiException("account_status", "AUTHENTICATED_ACCOUNT_NOT_RETURNED", 0)
+        }
+        account = body
+        note("account_verified", "success", 200)
+    }
+
+    fun profiles(): List<Entry> {
+        val current = account ?: throw ApiException("profile", "SIGN_IN_REQUIRED", 0)
+        val active = current.getJSONObject("activeProfile").getString("id")
+        val rows = current.getJSONArray("accountProfiles")
+        val items = ArrayList<Entry>()
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            val id = safeToken(row.getString("id"))
+            val name = row.text("name").ifBlank { "Profile" }
+            val mark = if (id == active) "Active" else "Switch"
+            items.add(Entry(name, mark, "", "profile", id, ""))
+        }
+        return items
+    }
+
+    fun switchProfile(id: String) {
+        if (account == null) throw ApiException("profile", "SIGN_IN_REQUIRED", 0)
+        post("/v2.0/androidtv/user/account/profile/switch/${safeToken(id)}.json", emptyMap(), "profile_switch")
+        verify()
+    }
+
+    fun load(load: Load): List<Entry> = when (load.kind) {
+        "home" -> walk("home", 40) { start -> homePage(start, 40) }
+        "groups" -> groups()
+        "group" -> group(load.ref)
+        "genres" -> genres(get("/v3.0/androidphone/movies/genre.json", emptyMap(), "genres"))
+        "movies" -> if (load.ref == "popular") trending(get("/v3.0/androidphone/movies/trending.json", emptyMap(), "movies"))
+        else movies(load.ref)
+        "collections" -> collections()
+        "hub" -> hub(load.ref)
+        "hub-videos" -> hubVideos(load.ref)
+        "channels" -> channels()
+        "guide" -> guide(load.ref)
+        "sports" -> sports()
+        "search" -> if (load.ref.isBlank()) emptyList() else search(load.ref)
+        "show" -> show(load.ref)
+        "episodes" -> episodes(load.ref, load.extra)
+        "related" -> related(load.ref)
+        "home-open" -> openHome(load.ref, load.extra)
+        "keep" -> keepWatching()
+        else -> throw ApiException("dispatch", "UNSUPPORTED_LOAD", 0)
+    }
+
+    fun moviePage(genre: String, start: Int, rows: Int): Page<Entry> {
+        val query = linkedMapOf(
+            "includeTrailerInfo" to "false",
+            "packageCode" to "CBS_ALL_ACCESS_AD_FREE_PACKAGE",
+            "platformType" to "androidphone",
+            "start" to start.toString(),
+            "rows" to rows.toString(),
+            "includeContentInfo" to "true",
+        )
+        if (genre.isNotEmpty()) query["genre"] = genre
+        return moviePage(get("/v3.0/androidphone/movies.json", query, "movies"))
+    }
+
+    fun episodePage(sectionId: String, season: String, begin: Int, rows: Int): Page<Entry> {
+        val query = linkedMapOf("rows" to rows.toString(), "begin" to begin.toString())
+        if (season.isNotEmpty()) {
+            query["params"] = "seasonNum=$season"
+            query["seasonNum"] = season
+        }
+        return episodePage(get("/v2.0/androidphone/videos/section/${safeToken(sectionId)}.json", query, "episodes"))
+    }
+
+    fun homePage(start: Int, rows: Int): Page<Entry> {
+        val query = mapOf(
+            "minProximity" to "1",
+            "minCarouselItems" to "1",
+            "maxCarouselItems" to "1",
+            "rows" to rows.toString(),
+            "start" to start.toString(),
+        )
+        return homeRows(get("/v3.0/androidphone/home/configurator.json", query, "home"))
+    }
+
+    fun plan(contentId: String, resume: Boolean, live: Boolean, title: String, localMs: Long): Plan {
+        if (account == null) throw ApiException("playback", "SIGN_IN_REQUIRED", 0)
+        val id = safeToken(contentId)
+        if (live) {
+            val fallback = liveFallbacks[id]
+            if (fallback != null && https(fallback)) {
+                note("playback_plan", "success", 200)
+                return Plan(fallback, "", "", id, title, 0, true, false)
+            }
+        }
+        val session = get("/v3.1/androidphone/irdeto-control/session-token.json", mapOf("contentId" to id), "playback_session")
+        var manifest = session.text("streamingUrl")
+        val license = session.text("url")
+        val token = session.text("ls_session")
+        if (manifest.isEmpty() && live) {
+            val fallback = liveFallbacks[id]
+            if (fallback != null && https(fallback)) manifest = fallback
+        }
+        if (!https(manifest)) throw ApiException("playback_session", "PROVIDER_DID_NOT_RETURN_HTTPS_STREAM", 0)
+        val widevine = license.lowercase().contains("widevine")
+        if (widevine && (!https(license) || token.isEmpty())) throw ApiException("playback_session", "INCOMPLETE_WIDEVINE_SESSION", 0)
+        if (license.isNotEmpty() && !widevine) throw ApiException("playback_session", "UNSUPPORTED_RETURNED_DRM", 0)
+        var position = 0L
+        if (resume && !live) {
+            try {
+                val progress = get("/v3.0/androidphone/video/streams.json", mapOf("contentId" to id), "resume_position")
+                position = progress.optLong("mediaTime").coerceAtLeast(0) * 1000
+            } catch (error: ApiException) {
+                note("resume_position", error.code, error.http)
+                position = localMs.coerceAtLeast(0)
+            }
+            if (position == 0L) position = localMs.coerceAtLeast(0)
+        }
+        note("playback_plan", "success", 200)
+        return Plan(manifest, license, token, id, title, position, live, widevine)
+    }
+
+    fun beacon(contentId: String, positionMs: Long) {
+        val profile = account?.optJSONObject("activeProfile") ?: return
+        if (positionMs < 1000) return
+        val query = linkedMapOf(
+            "contentid" to contentId,
+            "userid" to profile.text("userId"),
+            "profileid" to profile.text("referenceProfileId"),
+            "medtime" to (positionMs / 1000).toString(),
+            "premium" to "true",
+            "sessionid" to "",
+            "platform" to "",
+        )
+        try {
+            exchange("https://sparrow.paramountplus.com/streamer/v1.0/ingest/beacon.json", query, "GET", null, "progress_sync", false, false)
+        } catch (error: ApiException) {
+            note("progress_sync", error.code, error.http)
+        }
+    }
+
+    private fun movies(genre: String): List<Entry> {
+        val items = walk("movies", 40) { start -> moviePage(genre, start, 40) }
+        requireUnique("movies", items)
+        return items
+    }
+
+    private fun episodes(sectionId: String, season: String): List<Entry> {
+        val items = walk("episodes", 40) { begin -> episodePage(sectionId, season, begin, 40) }
+        requireUnique("episodes", items)
+        return items
+    }
+
+    private fun groups(): List<Entry> {
+        val rows = get("/v2.0/androidphone/shows/groups.json", mapOf("includeAllShowGroups" to "true"), "show_groups")
+            .getJSONArray("showGroups")
+        val items = ArrayList<Entry>()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            val id = row.opt("id")?.toString() ?: continue
+            if (!Regex("[A-Za-z0-9_.:-]{1,80}").matches(id)) continue
+            items.add(Entry(row.text("title").ifBlank { "Shows" }, "Shows", "", "group", id, ""))
+        }
+        if (items.isEmpty()) throw ApiException("show_groups", "NO_SHOW_GROUPS", 0)
+        return items
+    }
+
+    private fun group(id: String): List<Entry> {
+        val body = get("/v2.0/androidphone/shows/group/${safeToken(id)}.json", mapOf("includeAllShowGroups" to "true"), "show_group")
+        val group = body.getJSONObject("group")
+        val rows = group.optJSONArray("showGroupItems") ?: JSONArray()
+        val items = showRows(rows)
+        if (group.has("totalShowGroupCount") && !group.isNull("totalShowGroupCount")) {
+            val total = group.getInt("totalShowGroupCount")
+            if (items.size < total) throw ApiException("show_group", "PAGINATION_SHORT", 0)
+        }
+        return items
+    }
+
+    private fun show(id: String): List<Entry> {
+        val safe = safeToken(id)
+        val data = get("/v3.0/androidphone/shows/$safe.json", emptyMap(), "show_detail")
+        val info = data.getJSONObject("show").getJSONArray("results").getJSONObject(0)
+        val menu = get("/v3.0/androidphone/shows/$safe/menu.json", emptyMap(), "show_menu")
+            .getJSONArray("showMenu").getJSONObject(0).getJSONArray("links")
+        val out = ArrayList<Entry>()
+        val about = info.text("about")
+        if (about.isNotBlank()) out.add(Entry("About", about, artFromShow(data), "none", "", ""))
+        for (i in 0 until menu.length()) {
+            val link = menu.optJSONObject(i) ?: continue
+            val unique = link.text("videoConfigUniqueName")
+            if (unique.isNotEmpty()) {
+                val config = get(
+                    "/v2.0/androidphone/shows/$safe/videos/config/${safeToken(unique)}.json",
+                    mapOf("platformType" to "apps", "rows" to "1", "begin" to "0"),
+                    "episode_sections",
+                )
+                val sections = config.optJSONArray("videoSectionMetadata") ?: continue
+                if (config.optInt("numFound") == 0 || sections.length() == 0) continue
+                val section = sections.getJSONObject(0)
+                val sectionId = section.text("sectionId")
+                if (sectionId.isEmpty()) continue
+                val type = section.text("section_type")
+                if (section.optBoolean("display_seasons") && type.lowercase().contains("episode")) {
+                    val seasonJson = get("/v3.0/androidphone/shows/$safe/video/season/availability.json", emptyMap(), "seasons")
+                    for (season in seasons(seasonJson)) {
+                        out.add(Entry("Season ${season.number}", "${season.count} episodes", "", "season", sectionId, season.number))
+                    }
+                } else {
+                    out.add(Entry(link.text("title").ifBlank { type.ifBlank { "Videos" } }, type, "", "episodes", sectionId, ""))
+                }
+            } else if (link.text("page_type") == "related_shows") {
+                out.add(Entry(link.text("title").ifBlank { "Related" }, "", "", "related", safe, ""))
+            }
+        }
+        if (out.isEmpty()) throw ApiException("show_detail", "NO_SEASONS", 0)
+        return out
+    }
+
+    private fun related(id: String): List<Entry> {
+        val rows = get("/v2.0/androidphone/shows/${safeToken(id)}/related/shows.json", emptyMap(), "related")
+            .optJSONArray("relatedShows") ?: JSONArray()
+        return showRows(rows)
+    }
+
+    private fun collections(): List<Entry> {
+        val rows = walk("home", 40) { start -> homePage(start, 40) }
+        val items = rows.filter { it.detail == "promotion" || it.detail == "brands" }
+        if (items.isEmpty()) throw ApiException("collections", "NO_COLLECTIONS", 0)
+        return items
+    }
+
+    private fun hub(slug: String): List<Entry> {
+        val hub = get("/v3.0/androidphone/hub/${safeToken(slug)}.json", emptyMap(), "hub").getJSONObject("hub")
+        val rows = hub.optJSONArray("hubItems") ?: JSONArray()
+        val items = ArrayList<Entry>()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            if (row.text("entityType") != "videoConfig") continue
+            val title = row.opt("entity")?.toString()?.trim().orEmpty().ifBlank { "Collection" }
+            val url = row.text("entityUrl")
+            val id = Regex("/hub/videoConfig/([A-Za-z0-9_-]+)\\.json").find(url)?.groupValues?.get(1) ?: continue
+            items.add(Entry(title, hub.text("title"), "", "hub-videos", id, ""))
+        }
+        if (rows.length() > 0 && items.isEmpty()) throw ApiException("hub", "UNRECOGNIZED_HUB", 0)
+        return items
+    }
+
+    private fun hubVideos(id: String): List<Entry> {
+        val body = get("/v3.0/androidphone/hub/videoConfig/${safeToken(id)}.json", emptyMap(), "hub_videos")
+        val rows = body.optJSONArray("carousel") ?: JSONArray()
+        val items = ArrayList<Entry>()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            videoEntry(row)?.let { items.add(it) }
+        }
+        val section = body.optJSONArray("section")?.optJSONObject(0)?.optJSONObject("sectionItems")
+        val total = section?.optInt("itemCount", items.size) ?: items.size
+        if (rows.length() > 0 && items.isEmpty()) throw ApiException("hub_videos", "UNRECOGNIZED_HUB_VIDEOS", 0)
+        if (items.size < total && rows.length() >= total) {
+            // Parsed fewer playable rows than the service counted, and the payload was complete.
+        } else if (items.size < total && rows.length() < total) {
+            throw ApiException("hub_videos", "PAGINATION_SHORT", 0)
+        }
+        return items
+    }
+
+    private fun channels(): List<Entry> {
+        val dma = localDma()
+        return walk("live_channels", 50) { start ->
+            val query = linkedMapOf(
+                "start" to start.toString(),
+                "rows" to "50",
+                "_clientRegion" to "US",
+                "showListing" to "true",
+                "addOns" to "",
+            )
+            if (dma != null) query["dma"] = dma
+            channelPage(get("/v3.0/androidphone/live/channels.json", query, "live_channels"))
+        }
+    }
+
+    private fun channelPage(body: JSONObject): Page<Entry> {
+        if (!body.has("total")) throw ApiException("live_channels", "CHANNEL_TOTAL_MISSING", 0)
+        val rows = body.optJSONArray("channels") ?: throw ApiException("live_channels", "CHANNEL_LIST_NOT_RETURNED", 0)
+        val items = ArrayList<Entry>()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            val name = row.text("channelName").ifBlank { "Live" }
+            val slug = row.text("slug")
+            val listing = row.optJSONArray("currentListing")?.optJSONObject(0)
+            val now = listing?.text("title").orEmpty()
+            val id = listing?.text("videoContentId").orEmpty().ifEmpty { row.text("videoContentId") }
+            val detail = now.ifBlank { row.text("description") }
+            val ids = row.optJSONArray("dma") ?: listing?.optJSONArray("dma")
+            if (ids != null && id.isNotEmpty()) {
+                for (n in 0 until ids.length()) {
+                    val url = dmaTokens[ids.opt(n)?.toString().orEmpty()] ?: continue
+                    liveFallbacks[id] = url
+                    break
+                }
+            }
+            val playable = id.isNotEmpty() && Regex("[A-Za-z0-9_.:-]{1,220}").matches(id)
+            if (slug.isNotEmpty() && Regex("[A-Za-z0-9_-]{1,120}").matches(slug)) {
+                items.add(Entry(name, detail, "", "guide", slug, if (playable) id else ""))
+            } else if (playable) {
+                items.add(Entry(name, detail, "", "play", id, "live"))
+            }
+        }
+        return Page(items, body.getInt("total"), rows.length())
+    }
+
+    private fun guide(slug: String): List<Entry> {
+        return walk("guide", 25) { start ->
+            val body = get(
+                "/v3.0/androidphone/live/channels/${safeToken(slug)}/listings.json",
+                mapOf("start" to start.toString(), "rows" to "25", "_clientRegion" to "US", "showListing" to "true"),
+                "guide",
+            )
+            val rows = body.optJSONArray("listing") ?: JSONArray()
+            if (!body.has("total")) throw ApiException("guide", "GUIDE_TOTAL_MISSING", 0)
+            Page(listings(rows), body.getInt("total"), rows.length())
+        }
+    }
+
+    private fun sports(): List<Entry> {
+        val showGroup = groups().firstOrNull { it.title.equals("Sports", true) }
+        val shows = if (showGroup != null) group(showGroup.ref) else emptyList()
+        val films = movies("sports")
+        val live = channels().filter { looksLikeSports(it.title + " " + it.detail) }
+        val events = walk("home", 40) { homePage(it, 40) }.filter { it.detail == "schedule" && looksLikeSports(it.title) }
+        return (shows + films + live + events).distinctBy { it.action + ":" + it.ref + ":" + it.title }
+    }
+
+    private fun search(query: String): List<Entry> {
+        val body = get(
+            "/v3.0/androidphone/contentsearch/search.json",
+            mapOf("term" to query, "termCount" to "50", "showCanVids" to "true"),
+            "search",
+        )
+        return searchTerms(body)
+    }
+
+    private fun openHome(path: String, paramsJson: String): List<Entry> {
+        val safe = servicePath(path)
+        val params = linkedMapOf<String, String>()
+        val extra = if (paramsJson.isBlank()) JSONObject() else JSONObject(paramsJson)
+        val keys = extra.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val value = extra.opt(key)
+            if (value != null && value != JSONObject.NULL) params[key] = value.toString()
+        }
+        params.putIfAbsent("rows", "40")
+        params.putIfAbsent("start", "0")
+        params.putIfAbsent("_clientRegion", "US")
+        account?.optJSONObject("activeProfile")?.text("userId")?.takeIf { it.isNotEmpty() }?.let { params.putIfAbsent("userId", it) }
+        val body = get("/v3.0/androidphone$safe", params, "collection")
+        return when {
+            safe.endsWith("/promotions.json") -> promotions(body)
+            safe.endsWith("/listings.json") -> {
+                val rows = body.optJSONArray("listing") ?: body.optJSONArray("carousel") ?: JSONArray()
+                val parsed = listings(rows)
+                if (rows.length() > 0 && parsed.isEmpty()) throw ApiException("collection", "UNRECOGNIZED_COLLECTION_STRUCTURE", 0)
+                parsed
+            }
+            safe.endsWith("/channels.json") -> channelPage(body).items
+            else -> carousel(body)
+        }
+    }
+
+    private fun promotions(body: JSONObject): List<Entry> {
+        val rows = body.optJSONArray("carousel") ?: throw ApiException("collection", "UNRECOGNIZED_COLLECTION_STRUCTURE", 0)
+        val items = ArrayList<Entry>()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            val content = row.optJSONObject("content")
+            val info = row.optJSONObject("promotionInfo")
+            val slug = content?.text("hubSlug").orEmpty()
+            val title = content?.text("title").orEmpty().ifBlank { info?.text("title").orEmpty() }
+            if (slug.isNotEmpty() && Regex("[A-Za-z0-9_-]{1,80}").matches(slug) && title.isNotBlank()) {
+                items.add(Entry(title, info?.text("aboutCopy").orEmpty(), "", "hub", slug, ""))
+            } else {
+                videoEntry(row)?.let { items.add(it) } ?: showEntry(row)?.let { items.add(it) }
+            }
+        }
+        if (rows.length() > 0 && items.isEmpty()) throw ApiException("collection", "UNRECOGNIZED_COLLECTION_STRUCTURE", 0)
+        return items
+    }
+
+    private fun carousel(body: JSONObject): List<Entry> {
+        val rows = body.optJSONArray("carousel")
+            ?: body.optJSONArray("homeShowGroupSections")
+            ?: body.optJSONArray("listing")
+            ?: throw ApiException("collection", "UNRECOGNIZED_COLLECTION_STRUCTURE", 0)
+        val items = ArrayList<Entry>()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            when {
+                row.has("showId") -> showEntry(row)?.let { items.add(it) }
+                row.optJSONObject("movieContent") != null || row.has("contentId") -> videoEntry(row)?.let { items.add(it) }
+                row.text("id").isNotEmpty() && row.text("title").isNotEmpty() ->
+                    items.add(Entry(row.text("title"), "", "", "group", row.text("id"), ""))
+            }
+        }
+        if (rows.length() > 0 && items.isEmpty()) throw ApiException("collection", "UNRECOGNIZED_COLLECTION_STRUCTURE", 0)
+        return items
+    }
+
+    private fun keepWatching(): List<Entry> {
+        if (account == null) return emptyList()
+        val body = get(
+            "/v3.1/androidphone/home/configurator/keepwatching.json",
+            mapOf("start" to "0", "rows" to "40", "name" to ""),
+            "keep_watching",
+            tolerate = true,
+        )
+        if (body.has("success") && !body.optBoolean("success")) return emptyList()
+        val rows = body.optJSONArray("carousel") ?: body.optJSONArray("items") ?: body.optJSONArray("keepWatching")
+        if (rows == null) throw ApiException("keep_watching", "UNRECOGNIZED_KEEP_WATCHING", 0)
+        val items = ArrayList<Entry>()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            val video = videoEntry(row.optJSONObject("content") ?: row)
+            if (video != null) items.add(video.copy(detail = video.detail.ifBlank { "Continue watching" }))
+            else showEntry(row)?.let { items.add(it) }
+        }
+        return items
+    }
+
+    private fun localDma(): String? {
+        val ip = exchange("$ROOT/apps/user/ip.json", emptyMap(), "GET", null, "region_lookup", true, false).text("ip")
+        val body = get(
+            "/v3.0/androidphone/dma.json",
+            mapOf(
+                "ipaddress" to ip,
+                "dtp" to "8",
+                "syncBackVersion" to "3.0",
+                "mvpdId" to "AllAccess",
+                "is60FPS" to "true",
+                "did" to deviceId,
+            ),
+            "regional_channels",
+        )
+        val rows = body.optJSONArray("dmas") ?: return null
+        var local: String? = null
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            val url = row.optJSONObject("tokenDetails")?.text("playback_url").orEmpty()
+            val id = row.opt("dma")?.toString().orEmpty()
+            if (id.isNotEmpty() && https(url)) dmaTokens[id] = url
+            if (local == null && row.has("stationId")) local = id
+        }
+        return local
+    }
+
+    private fun <T> walk(stage: String, pageSize: Int, fetch: (Int) -> Page<T>): List<T> =
+        try {
+            PageWalker.collect(pageSize, fetch = fetch)
+        } catch (error: ApiException) {
+            if (error.stage == "pagination") throw ApiException(stage, error.code, error.http) else throw error
+        }
+
+    private fun artFromShow(data: JSONObject): String {
+        val assets = data.optJSONObject("showAssets") ?: return ""
+        val path = assets.text("filepath_show_browse_poster")
+        return if (path.startsWith("files/")) "https://www.paramountplus.com/thumbnails/photos/w800/" + path.removePrefix("files/") else ""
+    }
+
+    private fun get(path: String, query: Map<String, String>, stage: String, tolerate: Boolean = false): JSONObject {
+        servicePath(path)
+        return exchange(API + path, query, "GET", null, stage, true, tolerate)
+    }
+
+    private fun post(path: String, form: Map<String, String>, stage: String, tolerate: Boolean = false): JSONObject {
+        servicePath(path)
+        return exchange(API + path, emptyMap(), "POST", form, stage, true, tolerate)
+    }
+
+    private fun exchange(
+        address: String,
+        query: Map<String, String>,
+        method: String,
+        form: Map<String, String>?,
+        stage: String,
+        useCookies: Boolean,
+        tolerate: Boolean,
+    ): JSONObject {
+        var current = appendQuery(address, query)
+        var verb = method
+        var body = form
+        for (hop in 0 until 5) {
+            if (Thread.currentThread().isInterrupted) throw ApiException(stage, "CANCELED", 0)
+            if (!https(current)) throw ApiException(stage, "HTTPS_REQUIRED", 0)
+            val uri = URI.create(current)
+            val host = uri.host
+            if (host != "www.paramountplus.com" && host != "sparrow.paramountplus.com") {
+                throw ApiException(stage, "UNEXPECTED_API_ORIGIN", 0)
+            }
+            val connection = (uri.toURL() as URL).openConnection() as HttpURLConnection
+            this.connection = connection
+            try {
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = 15000
+                connection.readTimeout = 20000
+                connection.requestMethod = verb
+                connection.setRequestProperty("User-Agent", userAgent)
+                connection.setRequestProperty("Accept", "application/json")
+                if (useCookies) {
+                    val headers = cookies.get(uri, emptyMap())
+                    for ((key, value) in headers) connection.setRequestProperty(key, value.joinToString("; "))
+                }
+                if (body != null) {
+                    val encoded = body.entries.joinToString("&") { (key, value) ->
+                        encode(key) + "=" + encode(value)
+                    }
+                    val bytes = encoded.toByteArray(StandardCharsets.UTF_8)
+                    connection.doOutput = true
+                    connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                    connection.setFixedLengthStreamingMode(bytes.size)
+                    connection.outputStream.use { it.write(bytes) }
+                }
+                val status = connection.responseCode
+                if (useCookies) cookies.put(uri, connection.headerFields)
+                if (status in 300..399) {
+                    val location = connection.getHeaderField("Location") ?: throw ApiException(stage, "REDIRECT_WITHOUT_LOCATION", status)
+                    val next = uri.resolve(location).toString()
+                    if (URI.create(next).host != host) throw ApiException(stage, "CROSS_ORIGIN_API_REDIRECT", status)
+                    current = next
+                    if (status == 303) {
+                        verb = "GET"
+                        body = null
+                    }
+                    continue
+                }
+                val stream = if (status >= 400) connection.errorStream else connection.inputStream
+                val bytes = if (stream == null) ByteArray(0) else readBounded(stream, 8 * 1024 * 1024)
+                val json = try {
+                    JSONObject(String(bytes, StandardCharsets.UTF_8))
+                } catch (_: Exception) {
+                    null
+                }
+                if (status >= 400 || json == null) {
+                    val code = when {
+                        status == 401 || status == 403 -> "SIGN_IN_REQUIRED"
+                        json == null -> "NON_JSON_SERVICE_RESPONSE"
+                        else -> "SERVICE_REJECTED"
+                    }
+                    note(stage, code, status)
+                    throw ApiException(stage, code, status)
+                }
+                if (json.has("success") && !json.optBoolean("success") && !tolerate) {
+                    val message = json.text("message").lowercase()
+                    val code = when {
+                        message.contains("userid") || message.contains("not logged") || message.contains("sign in") -> "SIGN_IN_REQUIRED"
+                        message.contains("region") || message.contains("country") -> "REGION"
+                        message.contains("subscr") || message.contains("entitle") -> "ENTITLEMENT"
+                        else -> "SERVICE_REJECTED"
+                    }
+                    note(stage, code, status)
+                    throw ApiException(stage, code, status)
+                }
+                note(stage, "success", status)
+                return json
+            } finally {
+                connection.disconnect()
+                if (this.connection == connection) this.connection = null
+            }
+        }
+        throw ApiException(stage, "TOO_MANY_REDIRECTS", 0)
+    }
+
+    private fun appendQuery(address: String, query: Map<String, String>): String {
+        val joiner = if (address.contains("?")) "&" else "?"
+        val extra = linkedMapOf("at" to APP_IDENTIFIER, "locale" to locale)
+        extra.putAll(query)
+        return address + joiner + extra.entries.joinToString("&") { (key, value) -> encode(key) + "=" + encode(value) }
+    }
+
+    private fun note(stage: String, outcome: String, http: Int) {
+        synchronized(log) {
+            log.add("$stage $outcome http=$http")
+            if (log.size > 40) log.removeAt(0)
+        }
+    }
+
+    private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    companion object {
+        private const val ROOT = "https://www.paramountplus.com"
+        private const val API = "$ROOT/apps-api"
+        // Public application identifier from the published protocol reference. Not an account credential.
+        private const val APP_IDENTIFIER = "ABB+XYTJa4Y14QBS5+7jCYvFe04w88I5dxzStu4zlQ4rqTTW/iMZ33tuiqPzzdgMJjQ="
+
+        fun https(url: String): Boolean = try {
+            val uri = URI(url)
+            uri.scheme == "https" && uri.host != null && uri.rawUserInfo == null && uri.rawFragment == null && (uri.port == -1 || uri.port == 443)
+        } catch (_: Exception) {
+            false
+        }
+
+        fun randomDevice(): String = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
+
+        fun readBounded(input: InputStream, max: Int): ByteArray {
+            input.use { stream ->
+                val out = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    if (out.size() + count > max) throw java.io.IOException("Response exceeds boundary")
+                    out.write(buffer, 0, count)
+                }
+                return out.toByteArray()
+            }
+        }
+    }
+}
