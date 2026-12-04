@@ -27,6 +27,20 @@ class MagazineTest {
     @Test fun focusDoesNotWrapOffTheLeftEdge() {
         assertEquals(null, neighbor(spreadSlots(4), 0, Direction.Left))
     }
+
+    @Test fun aRepeatedHeroUsesTheNextTitlesArt() {
+        val first = artCandidates(listOf(
+            Entry("A", image = "thumb-a", action = "play", backdrop = "lightning"),
+            Entry("B", image = "thumb-b", action = "play", backdrop = "ring"),
+        ))
+        val second = artCandidates(listOf(
+            Entry("C", image = "thumb-c", action = "play", backdrop = "lightning"),
+            Entry("D", image = "thumb-d", action = "play", backdrop = "dock"),
+        ))
+        assertEquals(listOf("lightning", "ring", "thumb-a", "thumb-b"), first)
+        assertEquals(listOf("lightning", "dock"), assignArt(listOf(first, second)))
+        assertEquals(listOf("lightning", "lightning"), assignArt(listOf(listOf("lightning"), listOf("lightning"))))
+    }
 }
 
 class PageWalkerTest {

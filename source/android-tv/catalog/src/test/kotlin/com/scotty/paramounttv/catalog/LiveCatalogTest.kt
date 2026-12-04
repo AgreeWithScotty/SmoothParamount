@@ -8,7 +8,7 @@ import org.junit.Test
 
 /** Real Paramount+ responses. Skipped unless LIVE_CATALOG=1. No account and no playback. */
 class LiveCatalogTest {
-    private val client = ParamountClient("SmoothParamount/0.4.1-magazine-tv-private (Android TV)")
+    private val client = ParamountClient("SmoothParamount/0.4.2-magazine-tv-private (Android TV)")
 
     @Before fun online() {
         assumeTrue("set LIVE_CATALOG=1 to call Paramount+", System.getenv("LIVE_CATALOG") == "1")

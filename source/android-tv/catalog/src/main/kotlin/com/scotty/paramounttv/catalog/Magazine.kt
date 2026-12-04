@@ -1,5 +1,37 @@
 package com.scotty.paramounttv.catalog
 
+/**
+ * Artwork URLs for one carousel or genre, in the order a tile should try them.
+ * Each title’s hero comes first. A title’s own thumbnail is only a later choice,
+ * so a repeated hero skips to the next title before it repeats a still.
+ */
+fun artCandidates(items: List<Entry>): List<String> {
+    val urls = ArrayList<String>()
+    for (item in items) {
+        val hero = item.backdrop.ifEmpty { item.image }
+        if (hero.isNotEmpty() && hero !in urls) urls.add(hero)
+    }
+    for (item in items) {
+        if (item.image.isNotEmpty() && item.image !in urls) urls.add(item.image)
+    }
+    return urls
+}
+
+/**
+ * One image per tile. Earlier tiles keep their first choice. A later tile whose
+ * first image is already used takes the next unused candidate. If every candidate
+ * is used, the first image is kept so the tile is not blank.
+ */
+fun assignArt(choices: List<List<String>>): List<String> {
+    val used = HashSet<String>()
+    return choices.map { options ->
+        val pick = options.firstOrNull { it.isNotEmpty() && it !in used }
+            ?: options.firstOrNull { it.isNotEmpty() }.orEmpty()
+        if (pick.isNotEmpty()) used.add(pick)
+        pick
+    }
+}
+
 /** One tile in a 12-column magazine spread. `x`/`y` are grid units, not pixels. */
 data class Slot(val index: Int, val x: Int, val y: Int, val w: Int, val h: Int)
 

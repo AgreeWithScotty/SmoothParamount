@@ -2,11 +2,11 @@
 
 ## Current development build
 
-Version **0.4.1-magazine-tv-private** is a Kotlin Jetpack Compose for TV client: magazine spreads of Paramount+ artwork, D-pad focus, activation-code sign-in, and Media3/Widevine playback through Paramount+’s own session token. Catalog lists that do not need an account were read from the live service. **Completed account login and protected playback remain unverified.** The service contract is in [docs/SERVICE.md](docs/SERVICE.md) and the screens are in [docs/SPEC.md](docs/SPEC.md).
+Version **0.4.2-magazine-tv-private** is a Kotlin Jetpack Compose for TV client: magazine spreads of Paramount+ artwork, D-pad focus, activation-code sign-in, and Media3/Widevine playback through Paramount+’s own session token. Catalog lists that do not need an account were read from the live service. **Completed account login and protected playback remain unverified.** The service contract is in [docs/SERVICE.md](docs/SERVICE.md) and the screens are in [docs/SPEC.md](docs/SPEC.md).
 
 - [Android TV source and verification limits](source/android-tv/README.md)
-- [Signed test APK](packages/android-tv/0.4.1/SmoothParamount-0.4.1-magazine-tv-private.apk)
-- [Source archive and checksums](packages/android-tv/0.4.1/)
+- [Signed test APK](packages/android-tv/0.4.2/SmoothParamount-0.4.2-magazine-tv-private.apk)
+- [Source archive and checksums](packages/android-tv/0.4.2/)
 
 Uploads are authorized for main and existing testing only. No release branch, public release, Pages change or publication workflow dispatch is included. Only these upload rules are shared with the other Android apps.
 

@@ -1,0 +1,26 @@
+{
+  "time_utc": "2026-12-04T18:01:55Z",
+  "release": "0.4.2-magazine-tv-private",
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "version_code": 6,
+  "apk_sha256": "c7d962e348e6401adf2c73735bad47b10a5c0ed8fbcf0cef5fe7685d6716a234",
+  "signature": "android-debug",
+  "signature_sha256": "5cd4daaa27634298f7e1b3a3a42833b19687739ccf042e2fdf8bf3ab4ba14379",
+  "private_preview_keystore_present": false,
+  "emulator": "android-34 android-tv x86, 1920x1080",
+  "unit_tests": {
+    "PageWalkerTest": 5,
+    "ParseTest": 7,
+    "MagazineTest": 5,
+    "LiveCatalogTest": 3,
+    "failures": 0
+  },
+  "connected_ui_test": {
+    "dPadWalksEveryScreenAndRestoresFocus": "passed",
+    "seconds": 24.127
+  },
+  "home_bottom_row_art": "distinct",
+  "account_login_verified": false,
+  "protected_playback_verified": false,
+  "public_release_authorized": false
+}

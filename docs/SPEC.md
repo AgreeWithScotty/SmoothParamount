@@ -1,10 +1,10 @@
-# Smooth Paramount 0.4.1
+# Smooth Paramount 0.4.2
 
-Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.4.1-magazine-tv-private` (versionCode 5).
+Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.4.2-magazine-tv-private` (versionCode 6).
 
 ## Design
 
-**Magazine.** Each screen is a scrollable spread of artwork, not a text menu and not a hero banner with horizontal rows. Tiles use Paramount+ posters, hero landscapes, title logos, promo art, and channel logos. A repeating spread places one wide feature tile, two tiles stacked beside it, then three smaller tiles, and that pattern continues down the page. Every home row samples that carousel’s first title (the request includes the row’s `carouselId`) and the tile shows that artwork. Movie genres do the same with the first title in the genre. Show groups use the first series poster.
+**Magazine.** Each screen is a scrollable spread of artwork, not a text menu and not a hero banner with horizontal rows. Tiles use Paramount+ posters, hero landscapes, title logos, promo art, and channel logos. A repeating spread places one wide feature tile, two tiles stacked beside it, then three smaller tiles, and that pattern continues down the page. Every home row samples that carousel (the request includes the row’s `carouselId`) and the tile shows that artwork. Movie genres do the same. The usual choice is the first title’s hero. When that image is already on another tile in the list, the row takes the next title whose art is still unused. Show groups use the first series poster.
 
 Type is a heavy sans-serif. The screen title is a masthead. Section names sit in one compact line across the top. On a focused tile the title and one line of meta sit on a bottom scrim. Unfocused tiles are the art. Focus scales the tile to 1.04 in about 120ms and draws a 3px white outline.
 

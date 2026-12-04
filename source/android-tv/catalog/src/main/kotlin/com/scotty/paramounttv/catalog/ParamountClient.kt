@@ -613,35 +613,33 @@ class ParamountClient(private val userAgent: String) {
         return showEntry(first)?.backdrop?.ifEmpty { showEntry(first)?.image }.orEmpty()
     }
 
-    private fun genresWithArt(rows: List<Entry>): List<Entry> = rows.map { row ->
-        if (row.image.isNotEmpty()) return@map row
-        val art = try {
-            val first = if (row.ref == "popular") {
-                trending(get("/v3.0/androidphone/movies/trending.json", emptyMap(), "genre_art")).firstOrNull()
-            } else moviePage(row.ref, 0, 1).items.firstOrNull()
-            first?.backdrop?.ifEmpty { first.image }.orEmpty()
-        } catch (_: Exception) { "" }
-        if (art.isEmpty()) row else row.copy(image = art, backdrop = art)
+    private fun genresWithArt(rows: List<Entry>): List<Entry> = paintDistinct(rows) { row ->
+        if (row.ref == "popular") trending(get("/v3.0/androidphone/movies/trending.json", emptyMap(), "genre_art"))
+        else moviePage(row.ref, 0, 8).items
     }
 
-    private fun homeWithArt(rows: List<Entry>): List<Entry> = rows.map { row ->
-        if (row.action != "home" || row.image.isNotEmpty()) row
-        else {
-            val art = try { artForHome(row) } catch (_: Exception) { "" }
-            if (art.isEmpty()) row else row.copy(image = art, backdrop = art)
+    private fun homeWithArt(rows: List<Entry>): List<Entry> = paintDistinct(rows) { artForHome(it) }
+
+    private fun paintDistinct(rows: List<Entry>, choicesFor: (Entry) -> List<Entry>): List<Entry> {
+        val choices = rows.map { row ->
+            if (row.image.isNotEmpty() || row.backdrop.isNotEmpty()) artCandidates(listOf(row))
+            else try { artCandidates(choicesFor(row)) } catch (_: Exception) { emptyList() }
+        }
+        val picked = assignArt(choices)
+        return rows.mapIndexed { index, row ->
+            val art = picked[index]
+            if (art.isEmpty() || row.image.isNotEmpty()) row else row.copy(image = art, backdrop = art)
         }
     }
 
-    private fun artForHome(row: Entry): String {
-        val sampled = try { sampleArt(row) } catch (_: Exception) { "" }
+    private fun artForHome(row: Entry): List<Entry> {
+        if (row.action != "home") return emptyList()
+        val sampled = try { sampleArts(row) } catch (_: Exception) { emptyList() }
         if (sampled.isNotEmpty()) return sampled
-        val found = try { search(row.title.take(48)) } catch (_: Exception) { emptyList() }
-        return found.firstOrNull { it.backdrop.isNotEmpty() }?.backdrop
-            ?: found.firstOrNull { it.image.isNotEmpty() }?.image
-            ?: ""
+        return try { search(row.title.take(48)) } catch (_: Exception) { emptyList() }
     }
 
-    private fun sampleArt(row: Entry): String {
+    private fun sampleArts(row: Entry): List<Entry> {
         val params = linkedMapOf<String, String>()
         val extra = try { JSONObject(row.extra.ifBlank { "{}" }) } catch (_: Exception) { JSONObject() }
         val keys = extra.keys()
@@ -650,19 +648,16 @@ class ParamountClient(private val userAgent: String) {
             val value = extra.opt(key)
             if (value != null && value != JSONObject.NULL) params[key] = value.toString()
         }
-        params["rows"] = "1"
+        params["rows"] = "8"
         params["start"] = "0"
         params["_clientRegion"] = "US"
         val body = get("/v3.0/androidphone" + servicePath(row.ref), params, "home_art")
-        val items = when {
+        return when {
             row.ref.endsWith("/promotions.json") -> promotions(body)
             row.ref.endsWith("/listings.json") -> listings(body.optJSONArray("listing") ?: org.json.JSONArray())
             row.ref.endsWith("/channels.json") -> channelPage(body).items
             else -> try { carousel(body) } catch (_: Exception) { emptyList() }
         }
-        return items.firstOrNull { it.backdrop.isNotEmpty() }?.backdrop
-            ?: items.firstOrNull { it.image.isNotEmpty() }?.image
-            ?: ""
     }
 
     private fun artFromShow(data: JSONObject): String {
