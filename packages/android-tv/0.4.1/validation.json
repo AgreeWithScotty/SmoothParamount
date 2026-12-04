@@ -1,0 +1,36 @@
+{
+  "time_utc": "2026-12-04T17:54:50Z",
+  "release": "0.4.1-magazine-tv-private",
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "version_code": 5,
+  "apk_sha256": "77222b9a91b949f0e00ad5ea0b976d5ed934d976b7ac4ee279b8edda1bea1171",
+  "signature": "android-debug",
+  "signature_sha256": "5cd4daaa27634298f7e1b3a3a42833b19687739ccf042e2fdf8bf3ab4ba14379",
+  "private_preview_keystore_present": false,
+  "emulator": "android-34 android-tv x86, 1920x1080",
+  "unit_tests": {
+    "PageWalkerTest": 5,
+    "ParseTest": 7,
+    "MagazineTest": 4,
+    "LiveCatalogTest": 3,
+    "failures": 0
+  },
+  "connected_ui_test": {
+    "dPadWalksEveryScreenAndRestoresFocus": "passed",
+    "seconds": 24.168
+  },
+  "live_catalog_without_account": {
+    "home_rows": 42,
+    "show_groups": 14,
+    "all_shows": 880,
+    "horror_movies": 49,
+    "yellowjackets_season_1_episodes": 10,
+    "sports_rows": 91,
+    "live_channel_rows": 47,
+    "wusa_listings": 488,
+    "collections": 6
+  },
+  "account_login_verified": false,
+  "protected_playback_verified": false,
+  "public_release_authorized": false
+}
