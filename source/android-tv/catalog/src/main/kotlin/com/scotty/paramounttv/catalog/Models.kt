@@ -8,6 +8,8 @@ data class Entry(
     val action: String,
     val ref: String = "",
     val extra: String = "",
+    val backdrop: String = "",
+    val logo: String = "",
 )
 
 /** What a screen loads. `ref` and `extra` mean whatever that kind needs. */

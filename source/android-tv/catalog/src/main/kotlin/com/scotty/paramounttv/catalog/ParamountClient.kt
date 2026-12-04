@@ -156,10 +156,10 @@ class ParamountClient(private val userAgent: String) {
     }
 
     fun load(load: Load): List<Entry> = when (load.kind) {
-        "home" -> walk("home", 40) { start -> homePage(start, 40) }
-        "groups" -> groups()
+        "home" -> homeWithArt(walk("home", 40) { start -> homePage(start, 40) })
+        "groups" -> groupsWithArt(groups())
         "group" -> group(load.ref)
-        "genres" -> genres(get("/v3.0/androidphone/movies/genre.json", emptyMap(), "genres"))
+        "genres" -> genresWithArt(genres(get("/v3.0/androidphone/movies/genre.json", emptyMap(), "genres")))
         "movies" -> if (load.ref == "popular") trending(get("/v3.0/androidphone/movies/trending.json", emptyMap(), "movies"))
         else movies(load.ref)
         "collections" -> collections()
@@ -311,8 +311,12 @@ class ParamountClient(private val userAgent: String) {
         val menu = get("/v3.0/androidphone/shows/$safe/menu.json", emptyMap(), "show_menu")
             .getJSONArray("showMenu").getJSONObject(0).getJSONArray("links")
         val out = ArrayList<Entry>()
+        val assets = data.optJSONObject("showAssets")
+        val poster = posterUrl(assets)
+        val hero = backdropUrl(assets).ifEmpty { poster }
+        val mark = logoUrl(assets)
         val about = info.text("about")
-        if (about.isNotBlank()) out.add(Entry("About", about, artFromShow(data), "none", "", ""))
+        if (about.isNotBlank() || hero.isNotEmpty()) out.add(Entry("About", about, hero, "none", "", "", hero, mark))
         for (i in 0 until menu.length()) {
             val link = menu.optJSONObject(i) ?: continue
             val unique = link.text("videoConfigUniqueName")
@@ -331,7 +335,7 @@ class ParamountClient(private val userAgent: String) {
                 if (section.optBoolean("display_seasons") && type.lowercase().contains("episode")) {
                     val seasonJson = get("/v3.0/androidphone/shows/$safe/video/season/availability.json", emptyMap(), "seasons")
                     for (season in seasons(seasonJson)) {
-                        out.add(Entry("Season ${season.number}", "${season.count} episodes", "", "season", sectionId, season.number))
+                        out.add(Entry("Season ${season.number}", "${season.count} episodes", poster, "season", sectionId, season.number, hero, mark))
                     }
                 } else {
                     out.add(Entry(link.text("title").ifBlank { type.ifBlank { "Videos" } }, type, "", "episodes", sectionId, ""))
@@ -354,7 +358,7 @@ class ParamountClient(private val userAgent: String) {
         val rows = walk("home", 40) { start -> homePage(start, 40) }
         val items = rows.filter { it.detail == "promotion" || it.detail == "brands" }
         if (items.isEmpty()) throw ApiException("collections", "NO_COLLECTIONS", 0)
-        return items
+        return homeWithArt(items)
     }
 
     private fun hub(slug: String): List<Entry> {
@@ -428,10 +432,11 @@ class ParamountClient(private val userAgent: String) {
                 }
             }
             val playable = id.isNotEmpty() && Regex("[A-Za-z0-9_.:-]{1,220}").matches(id)
+            val logo = filesUrl(row.text("filePathLogo"), "w400").ifEmpty { filesUrl(row.text("filepathFallbackImage"), "w800") }
             if (slug.isNotEmpty() && Regex("[A-Za-z0-9_-]{1,120}").matches(slug)) {
-                items.add(Entry(name, detail, "", "guide", slug, if (playable) id else ""))
+                items.add(Entry(name, detail, logo, "guide", slug, if (playable) id else "", logo, ""))
             } else if (playable) {
-                items.add(Entry(name, detail, "", "play", id, "live"))
+                items.add(Entry(name, detail, logo, "play", id, "live", logo, ""))
             }
         }
         return Page(items, body.getInt("total"), rows.length())
@@ -505,10 +510,15 @@ class ParamountClient(private val userAgent: String) {
             val info = row.optJSONObject("promotionInfo")
             val slug = content?.text("hubSlug").orEmpty()
             val title = content?.text("title").orEmpty().ifBlank { info?.text("title").orEmpty() }
+            val art = promoArt(info)
             if (slug.isNotEmpty() && Regex("[A-Za-z0-9_-]{1,80}").matches(slug) && title.isNotBlank()) {
-                items.add(Entry(title, info?.text("aboutCopy").orEmpty(), "", "hub", slug, ""))
+                items.add(Entry(title, info?.text("aboutCopy").orEmpty(), art, "hub", slug, "", art, ""))
             } else {
-                videoEntry(row)?.let { items.add(it) } ?: showEntry(row)?.let { items.add(it) }
+                val source = content ?: row
+                val parsed = videoEntry(source) ?: videoEntry(row) ?: showEntry(source) ?: showEntry(row)
+                if (parsed != null) {
+                    items.add(if (art.isEmpty()) parsed else parsed.copy(image = art, backdrop = parsed.backdrop.ifEmpty { art }))
+                }
             }
         }
         if (rows.length() > 0 && items.isEmpty()) throw ApiException("collection", "UNRECOGNIZED_COLLECTION_STRUCTURE", 0)
@@ -587,6 +597,73 @@ class ParamountClient(private val userAgent: String) {
         } catch (error: ApiException) {
             if (error.stage == "pagination") throw ApiException(stage, error.code, error.http) else throw error
         }
+
+    private fun groupsWithArt(rows: List<Entry>): List<Entry> = rows.map { row ->
+        val art = try { firstShowArt(row.ref) } catch (_: Exception) { "" }
+        if (art.isEmpty()) row else row.copy(image = art, backdrop = art)
+    }
+
+    private fun firstShowArt(groupId: String): String {
+        val body = get(
+            "/v2.0/androidphone/shows/group/${safeToken(groupId)}.json",
+            mapOf("includeAllShowGroups" to "true"),
+            "show_group_art",
+        )
+        val first = body.getJSONObject("group").optJSONArray("showGroupItems")?.optJSONObject(0) ?: return ""
+        return showEntry(first)?.backdrop?.ifEmpty { showEntry(first)?.image }.orEmpty()
+    }
+
+    private fun genresWithArt(rows: List<Entry>): List<Entry> = rows.map { row ->
+        if (row.image.isNotEmpty()) return@map row
+        val art = try {
+            val first = if (row.ref == "popular") {
+                trending(get("/v3.0/androidphone/movies/trending.json", emptyMap(), "genre_art")).firstOrNull()
+            } else moviePage(row.ref, 0, 1).items.firstOrNull()
+            first?.backdrop?.ifEmpty { first.image }.orEmpty()
+        } catch (_: Exception) { "" }
+        if (art.isEmpty()) row else row.copy(image = art, backdrop = art)
+    }
+
+    private fun homeWithArt(rows: List<Entry>): List<Entry> = rows.map { row ->
+        if (row.action != "home" || row.image.isNotEmpty()) row
+        else {
+            val art = try { artForHome(row) } catch (_: Exception) { "" }
+            if (art.isEmpty()) row else row.copy(image = art, backdrop = art)
+        }
+    }
+
+    private fun artForHome(row: Entry): String {
+        val sampled = try { sampleArt(row) } catch (_: Exception) { "" }
+        if (sampled.isNotEmpty()) return sampled
+        val found = try { search(row.title.take(48)) } catch (_: Exception) { emptyList() }
+        return found.firstOrNull { it.backdrop.isNotEmpty() }?.backdrop
+            ?: found.firstOrNull { it.image.isNotEmpty() }?.image
+            ?: ""
+    }
+
+    private fun sampleArt(row: Entry): String {
+        val params = linkedMapOf<String, String>()
+        val extra = try { JSONObject(row.extra.ifBlank { "{}" }) } catch (_: Exception) { JSONObject() }
+        val keys = extra.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val value = extra.opt(key)
+            if (value != null && value != JSONObject.NULL) params[key] = value.toString()
+        }
+        params["rows"] = "1"
+        params["start"] = "0"
+        params["_clientRegion"] = "US"
+        val body = get("/v3.0/androidphone" + servicePath(row.ref), params, "home_art")
+        val items = when {
+            row.ref.endsWith("/promotions.json") -> promotions(body)
+            row.ref.endsWith("/listings.json") -> listings(body.optJSONArray("listing") ?: org.json.JSONArray())
+            row.ref.endsWith("/channels.json") -> channelPage(body).items
+            else -> try { carousel(body) } catch (_: Exception) { emptyList() }
+        }
+        return items.firstOrNull { it.backdrop.isNotEmpty() }?.backdrop
+            ?: items.firstOrNull { it.image.isNotEmpty() }?.image
+            ?: ""
+    }
 
     private fun artFromShow(data: JSONObject): String {
         val assets = data.optJSONObject("showAssets") ?: return ""

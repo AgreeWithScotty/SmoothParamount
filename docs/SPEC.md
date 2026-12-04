@@ -1,12 +1,14 @@
-# Smooth Paramount 0.4.0
+# Smooth Paramount 0.4.1
 
-Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.4.0-compose-tv-private` (versionCode 4).
+Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.4.1-magazine-tv-private` (versionCode 5).
 
 ## Design
 
-**Ledger.** The screen is a typeset catalog in three columns on a warm ink ground (`#12110E`), with paper type (`#F3EEE4`) and a single amber (`#E2A23A`) for the focused item. The left column is a vertical index of sections. The center is one vertical list, one title per row. The right column is the focused title in a serif at 30–34sp, its synopsis, one still, and the actions. There is no hero banner and no horizontal poster row.
+**Magazine.** Each screen is a scrollable spread of artwork, not a text menu and not a hero banner with horizontal rows. Tiles use Paramount+ posters, hero landscapes, title logos, promo art, and channel logos. A repeating spread places one wide feature tile, two tiles stacked beside it, then three smaller tiles, and that pattern continues down the page. Every home row samples that carousel’s first title (the request includes the row’s `carouselId`) and the tile shows that artwork. Movie genres do the same with the first title in the genre. Show groups use the first series poster.
 
-Margins are 48dp from the left and right edges and 28dp from the top and bottom, about five percent of a 1080p TV frame, so the type stays inside a typical overscan. List titles are 22sp, section labels 20sp, body 18sp, meta 16sp. The only motion is the list scrolling to the selection and the amber rule appearing. Posters are confined to the right-hand still. The launcher banner is the same ink, amber rule, and two type lines, drawn as a vector so it stays sharp at 4K.
+Type is a heavy sans-serif. The screen title is a masthead. Section names sit in one compact line across the top. On a focused tile the title and one line of meta sit on a bottom scrim. Unfocused tiles are the art. Focus scales the tile to 1.04 in about 120ms and draws a 3px white outline.
+
+A series page lays the show’s landscape hero full-bleed behind the spread, with the title logo when the service returned one, and season tiles that carry the poster. Episodes are thumbnail tiles. The live guide uses the same tile chrome. Channel logos are fitted inside the tile so the mark stays whole. Margins are 48dp horizontal and 24dp vertical. Poster requests are 800px wide and backdrops 1920px wide.
 
 ## Navigation
 
@@ -16,8 +18,9 @@ Welcome
   Email            ->  Password -> (signed in) Profiles? ->  Home
   Browse the catalog -> Home
 
-Spine: Home, TV, Movies, Collections, Live, Sports, My List, In Progress, Search, Settings
-  each section remembers the list stack and the selected row
+Masthead: Home, TV, Movies, Collections, Live, Sports, My List, In Progress, Search, Settings
+  left and right move sections; down enters the spread
+  each section remembers the stack and the selected tile
 
 Home row            -> that row’s titles, or Sign in if the row needs an account
 TV group            -> series -> seasons -> episodes
@@ -28,7 +31,7 @@ Sports              -> the same open rules as the row’s kind
 Search field        -> results
 Settings            -> Sign in, Diagnostics, or Profiles
 Play / Watch live   -> Player
-Back                -> outward, never out of the app from the spine or Welcome
+Back                -> outward, never out of the app from the masthead or Welcome
 ```
 
 Multiple profiles are offered after a real sign-in when the account returns more than one. Back from the picker keeps the profile Paramount+ already marked active and opens Home. Choosing a row calls the switch endpoint and then opens Home.
@@ -60,16 +63,22 @@ Personalized home carousels that answer `SIGN_IN_REQUIRED` show one row, “Sign
 
 ## Focus
 
-Three panes: spine, list, inspector. The focused pane is the one whose selection is amber. A 4dp amber rule sits on the focused list row, and that row’s panel is `#2A261F`.
+The top masthead is one focus stop. Left and right move between sections and load that section. Down or OK enters the spread on the restored tile. Up on the masthead stays.
 
-- Up and down move inside the current pane and stop on the first or last item. They do not wrap and they do not leave the pane.
-- Left from the inspector returns to the list. Left from the list returns to the spine. Left on the spine stays.
-- Right from the spine enters the list when it has rows. Right from the list enters the inspector when that row has actions. Right on the inspector stays.
-- OK on the spine enters the list. OK on a list row opens or plays it. OK on an inspector action runs that action.
-- While a list is loading, focus stays where it was. Back still works. A failure row is selectable.
-- Each section stores its stack of lists and the selected index. Returning with Back restores that index and scrolls it into view. Moving along the spine and coming back does the same.
-- A held D-pad is delivered as key repeats. Once `repeatCount` is 4 or more, each repeat moves 8 rows. The selection stays on screen because the list scrolls to it.
-- The search field and the email/password fields take OK as “show the keyboard”. Up and down leave the field. Back is not consumed by the field.
+Inside a magazine spread, one press moves to a geometric neighbor:
+
+- A tile is to the right only when its left edge is at or past the current tile’s right edge. The same edge rule applies to left, up, and down, so a tile beside a tall feature is not “down” and a tile under the feature is not “right”.
+- Among those tiles, the one whose center is closest wins. A tie takes the lower index.
+- Focus does not wrap. Up from a tile with nothing above returns to the masthead. Left from the feature stays on the feature.
+- The feature is index 0. The tile on its upper right is index 1. The first tile under the feature is index 3, so one Down from the feature lands there and one Up returns to the feature.
+
+Settings, search, diagnostics, and the profile list are a single column. Up and down move one tile. Up from the first tile returns to the masthead.
+
+Channel Up and Channel Down on Live and on a guide move one title in list order, which is the channel order, not the geometric step.
+
+A held D-pad arrives as repeats. Once `repeatCount` is 4 or more, each repeat jumps 6 tiles in reading order (one full spread) and stops at the ends. The spread scrolls so the focused tile stays on screen.
+
+OK on the masthead enters the spread. OK on a tile opens or plays it. Back pops a nested spread, then returns to the masthead, and on the masthead or Welcome it stays in the app. Each section remembers its stack and index. The search field and the email and password fields take OK as “show the keyboard”.
 
 The player takes over the screen. Its own list is Play or pause, Back 10 seconds, Forward 10 seconds, Subtitles and audio, Close. Up and down stay inside that list. Subtitles and audio opens the tracks Media3 reported; OK selects one; Back closes the track list and stays in the player. Back from the transport closes the player and restores the list selection underneath.
 
@@ -79,8 +88,8 @@ onn 4K (Google TV) keys this app handles:
 
 | Key | Action |
 |---|---|
-| `DPAD_UP` / `DPAD_DOWN` | Previous or next item in the focused pane. Repeats of 4 or more jump 8 rows. |
-| `DPAD_LEFT` / `DPAD_RIGHT` | Move between spine, list, and inspector, as above. |
+| `DPAD_UP` / `DPAD_DOWN` | On the masthead, Down enters the spread and Up stays. In the spread, move to the geometric neighbor. Repeats of 4 or more jump 6 tiles. |
+| `DPAD_LEFT` / `DPAD_RIGHT` | On the masthead, the previous or next section. In the spread, the geometric neighbor. No wrap. |
 | `DPAD_CENTER`, `ENTER`, `NUMPAD_ENTER` | Activate the focused item. |
 | `BACK` | Player track list, then player, then inspector, then the parent list, then the spine. On Welcome and on the spine, Back stays in the app. On the code or password screen, Back cancels and returns to Welcome. A second Back within 40ms is ignored so one press delivered twice cannot pop two screens. |
 | `MEDIA_PLAY_PAUSE`, `MEDIA_PLAY` | In the player, toggle play. On a playable row, start playback (resume when a position exists and the row is not live). |

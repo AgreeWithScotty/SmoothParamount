@@ -54,16 +54,36 @@ fun servicePath(path: String): String {
     return path
 }
 
-private fun artFile(assets: JSONObject?): String {
+fun filesUrl(path: String, width: String = "w800"): String {
+    if (!path.startsWith("files/")) return ""
+    return "https://www.paramountplus.com/thumbnails/photos/$width/" + path.removePrefix("files/")
+}
+
+private val posterKeys = listOf(
+    "filepath_show_browse_poster", "filepath_show_poster", "filepath_tile_portrait_xr",
+    "filepath_movie_poster", "filepathPromoTilePosterImage",
+)
+private val backdropKeys = listOf(
+    "filepath_show_hero_landscape", "filepath_backdrop_xr", "filepath_brand_hero",
+    "filepath_movie_hero_sky", "filepathBackgroundHeroImage", "filepathOTTImage",
+)
+private val logoKeys = listOf("filepath_title_logo_regular", "filepath_title_logo_center", "filepath_title_logo_left")
+
+fun assetUrl(assets: JSONObject?, keys: List<String>, width: String): String {
     if (assets == null) return ""
-    for (key in listOf("filepath_show_browse_poster", "filepath_movie_poster", "filepath_movie_hero_sky", "filepath_brand_hero")) {
-        val path = assets.text(key)
-        if (path.startsWith("files/")) {
-            return "https://www.paramountplus.com/thumbnails/photos/w800/" + path.removePrefix("files/")
-        }
+    for (key in keys) {
+        val url = filesUrl(assets.text(key), width)
+        if (url.isNotEmpty()) return url
     }
     return ""
 }
+
+fun posterUrl(assets: JSONObject?): String = assetUrl(assets, posterKeys, "w800")
+fun backdropUrl(assets: JSONObject?): String = assetUrl(assets, backdropKeys, "w1920")
+fun logoUrl(assets: JSONObject?): String = assetUrl(assets, logoKeys, "w800")
+fun promoArt(info: JSONObject?): String = posterUrl(info).ifEmpty { backdropUrl(info) }
+
+private fun artFile(assets: JSONObject?): String = posterUrl(assets).ifEmpty { backdropUrl(assets) }
 
 private fun thumbnail(row: JSONObject): String {
     val set = row.optJSONArray("thumbnailSet")
@@ -102,9 +122,10 @@ fun videoEntry(row: JSONObject): Entry? {
     if (length.isNotBlank()) parts.add(length)
     val about = source.text("shortDescription").ifBlank { source.text("description") }
     val detail = listOf(parts.joinToString(" · "), about).filter { it.isNotBlank() }.joinToString("\n")
-    val image = thumbnail(source).ifEmpty { artFile(row.optJSONObject("movieAssets")) }
+    val assets = source.optJSONObject("showAssets") ?: source.optJSONObject("movieAssets") ?: row.optJSONObject("movieAssets")
+    val image = thumbnail(source).ifEmpty { posterUrl(assets) }
     val live = if (source.optBoolean("isLive") || row.optBoolean("isLive")) "live" else ""
-    return Entry(title, detail, image, "play", id, live)
+    return Entry(title, detail, image, "play", id, live, backdropUrl(assets).ifEmpty { image }, logoUrl(assets))
 }
 
 fun showEntry(row: JSONObject): Entry? {
@@ -112,7 +133,8 @@ fun showEntry(row: JSONObject): Entry? {
     if (id.isEmpty() || !safeId.matches(id)) return null
     val title = row.text("title").ifBlank { row.text("showTitle") }.ifBlank { row.text("relatedShowTitle") }.ifBlank { "Series" }
     val about = row.text("about").ifBlank { row.text("relatedShowAboutCopy") }.ifBlank { row.text("category") }
-    return Entry(title, about, artFile(row.optJSONObject("showAssets")), "show", id, "")
+    val assets = row.optJSONObject("showAssets")
+    return Entry(title, about, posterUrl(assets).ifEmpty { backdropUrl(assets) }, "show", id, "", backdropUrl(assets), logoUrl(assets))
 }
 
 fun genres(json: JSONObject): List<Entry> {
@@ -209,8 +231,10 @@ fun homeRows(json: JSONObject): Page<Entry> {
         if (!path.startsWith("/") || path.contains("..") || path.contains("?")) continue
         val title = row.text("title").ifBlank { "Collection" }
         val model = row.text("model")
-        val params = row.optJSONObject("apiParams")?.toString() ?: "{}"
-        items.add(Entry(title, model, "", "home", path, params))
+        val paramsObj = JSONObject(row.optJSONObject("apiParams")?.toString() ?: "{}")
+        val carousel = row.text("carouselId")
+        if (carousel.isNotEmpty()) paramsObj.put("carouselId", carousel)
+        items.add(Entry(title, model, "", "home", path, paramsObj.toString()))
     }
     if (rows.length() > 0 && items.isEmpty()) throw ApiException("home", "UNRECOGNIZED_HOME", 0)
     return Page(items, json.getInt("total"), rows.length())
@@ -242,10 +266,11 @@ fun listings(rows: JSONArray): List<Entry> {
         val about = row.text("description")
         val detail = listOf(whenText, about).filter { it.isNotBlank() }.joinToString("\n")
         val id = row.text("videoContentId")
+        val still = filesUrl(row.text("filePathThumb"), "w800")
         if (id.isNotEmpty() && safeId.matches(id)) {
-            items.add(Entry(title, detail, "", "play", id, "live"))
+            items.add(Entry(title, detail, still, "play", id, "live", still, ""))
         } else {
-            items.add(Entry(title, detail, "", "none", "", ""))
+            items.add(Entry(title, detail, still, "none", "", "", still, ""))
         }
     }
     return items

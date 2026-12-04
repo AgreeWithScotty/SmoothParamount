@@ -127,16 +127,16 @@ fun PlayerScreen(model: AppModel) {
             )
         }
         Column(Modifier.padding(48.dp, 28.dp)) {
-            LedgerText(plan.title, paper.copy(fontFamily = FontFamily.Serif, fontSize = 32.sp))
-            if (note.isNotEmpty()) LedgerText(note, paper, Modifier.padding(top = 8.dp).testTag("player-note"))
-            if (paused) LedgerText("Paused", paper.copy(color = amber), Modifier.padding(top = 8.dp).testTag("player-paused"))
+            Type(plan.title, paper.copy(fontFamily = FontFamily.Serif, fontSize = 32.sp))
+            if (note.isNotEmpty()) Type(note, paper, Modifier.padding(top = 8.dp).testTag("player-note"))
+            if (paused) Type("Paused", paper.copy(color = amber), Modifier.padding(top = 8.dp).testTag("player-paused"))
             if (!picking) buttons.forEachIndexed { at, label ->
-                LedgerText(label, paper.copy(color = if (at == index) amber else Color(0xFFF3EEE4)), Modifier.padding(top = 10.dp).testTag(if (at == index) "selected-row" else "player-$at"))
+                Type(label, paper.copy(color = if (at == index) amber else Color(0xFFF3EEE4)), Modifier.padding(top = 10.dp).testTag(if (at == index) "selected-row" else "player-$at"))
             }
             if (picking) {
-                if (tracks.isEmpty()) LedgerText("No extra audio or subtitle tracks yet.", paper, Modifier.padding(top = 12.dp).testTag("selected-row"))
+                if (tracks.isEmpty()) Type("No extra audio or subtitle tracks yet.", paper, Modifier.padding(top = 12.dp).testTag("selected-row"))
                 tracks.forEachIndexed { at, choice ->
-                    LedgerText(choice.label, paper.copy(color = if (at == trackIndex) amber else Color(0xFFF3EEE4)), Modifier.padding(top = 6.dp).testTag(if (at == trackIndex) "selected-row" else "track-$at"))
+                    Type(choice.label, paper.copy(color = if (at == trackIndex) amber else Color(0xFFF3EEE4)), Modifier.padding(top = 6.dp).testTag(if (at == trackIndex) "selected-row" else "track-$at"))
                 }
             }
         }

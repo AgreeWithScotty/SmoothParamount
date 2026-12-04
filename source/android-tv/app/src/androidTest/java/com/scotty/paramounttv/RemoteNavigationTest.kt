@@ -48,9 +48,9 @@ class RemoteNavigationTest {
         fastScrollKeepsASelection()
         section("TV")
         section("Movies")
-        right()
-        await("selected-row", "A–Z")
         down()
+        await("selected-row", "A–Z")
+        right()
         await("selected-row", "Horror")
         ok()
         await("page-title", "Horror")
@@ -59,12 +59,12 @@ class RemoteNavigationTest {
         back()
         await("selected-row", "Horror")
         section("TV")
-        right()
+        down()
         ok()
         await("page-title", "Dramas")
         ok()
         await("page-title", "Yellowjackets")
-        down()
+        right()
         await("selected-row", "Season 1")
         ok()
         await("selected-row", "S1 E1")
@@ -72,13 +72,13 @@ class RemoteNavigationTest {
         await("selected-row", "Season 1")
         back()
         section("Collections")
-        right(); ok()
+        down(); ok()
         await("page-title", "Holiday")
         ok()
         await("selected-row", "Episode")
         back(); back()
         section("Live")
-        right()
+        down()
         await("selected-row", "CBS News")
         channelDown()
         await("selected-row", "CBS Sports HQ")
@@ -91,14 +91,14 @@ class RemoteNavigationTest {
         await("selected-spine", "My List")
         section("In Progress")
         section("Search")
-        right()
+        down()
         rule.onNodeWithTag("search-field").performTextInput("Yellow")
         down()
         ok()
         await("selected-row", "Yellowjackets")
         back()
         section("Settings")
-        right()
+        down()
         await("selected-row", "Sign in")
         down()
         await("selected-row", "Profiles")
@@ -110,7 +110,7 @@ class RemoteNavigationTest {
         back()
         await("page-title", "Home")
         section("Settings")
-        right()
+        down()
         await("selected-row", "Sign in")
         ok()
         await("welcome-selected", "Activation")
@@ -120,7 +120,9 @@ class RemoteNavigationTest {
         await("welcome-selected", "Activation")
         down(); down(); ok()
         section("Movies")
-        right(); down(); ok()
+        down()
+        right()
+        ok()
         await("selected-row", "One")
         ok()
         await("player-note", "No playback session")
@@ -135,24 +137,24 @@ class RemoteNavigationTest {
     }
 
     private fun fastScrollKeepsASelection() {
-        right()
+        down()
         await("selected-row", "Home row 0")
-        down(); down(); down()
+        down()
         await("selected-row", "Home row 3")
         assertEquals(1, rule.onAllNodesWithTag("selected-row").fetchSemanticsNodes().size)
         back()
     }
 
     private fun section(label: String) {
-        left(); left()
-        repeat(12) { up() }
+        repeat(8) { up() }
+        repeat(12) { left() }
         repeat(12) {
             try {
-                rule.onNodeWithTag("selected-spine").assertTextContains(label)
-                rule.onNodeWithTag("page-title").assertTextContains(label)
+                rule.onNodeWithTag("selected-spine").assertTextContains(label, ignoreCase = true)
+                rule.onNodeWithTag("page-title").assertTextContains(label, ignoreCase = true)
                 return
             } catch (_: AssertionError) {
-                down()
+                right()
             }
         }
         error("Did not reach $label")
@@ -182,13 +184,13 @@ class RemoteNavigationTest {
     private fun await(tag: String, text: String) {
         rule.waitUntil(8_000) {
             try {
-                rule.onNodeWithTag(tag).assertTextContains(text, substring = true)
+                rule.onNodeWithTag(tag).assertTextContains(text, substring = true, ignoreCase = true)
                 true
             } catch (_: Throwable) {
                 false
             }
         }
-        rule.onNodeWithTag(tag).assertTextContains(text, substring = true)
+        rule.onNodeWithTag(tag).assertTextContains(text, substring = true, ignoreCase = true)
     }
 }
 

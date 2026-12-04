@@ -6,6 +6,29 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+class MagazineTest {
+    @Test fun rightOfTheFeatureIsTheTopRightTile() {
+        val slots = spreadSlots(6)
+        assertEquals(1, neighbor(slots, 0, Direction.Right))
+        assertEquals(0, neighbor(slots, 1, Direction.Left))
+    }
+
+    @Test fun downFromTheFeatureIsTheTileUnderIt() {
+        val slots = spreadSlots(8)
+        assertEquals(3, neighbor(slots, 0, Direction.Down))
+        assertEquals(0, neighbor(slots, 3, Direction.Up))
+    }
+
+    @Test fun downFromTheTopRightTileIsTheOneBeneath() {
+        val slots = spreadSlots(6)
+        assertEquals(2, neighbor(slots, 1, Direction.Down))
+    }
+
+    @Test fun focusDoesNotWrapOffTheLeftEdge() {
+        assertEquals(null, neighbor(spreadSlots(4), 0, Direction.Left))
+    }
+}
+
 class PageWalkerTest {
     @Test fun walksEveryPageUntilTotal() {
         val calls = ArrayList<Int>()

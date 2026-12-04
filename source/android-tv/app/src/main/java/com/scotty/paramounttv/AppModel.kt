@@ -60,6 +60,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
     val section: Section get() = Section.entries[spine]
     val listIndex: Int get() = stack.lastOrNull()?.index ?: 0
     val pageTitle: String get() = stack.lastOrNull()?.title ?: section.label
+    val pageKind: String get() = stack.lastOrNull()?.load?.kind.orEmpty()
 
     fun start() {
         scope.launch {
@@ -71,7 +72,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
 
     fun onKey(key: Key, repeat: Int): Boolean {
         if (player != null) return false
-        val jump = if (repeat >= 4) 8 else 1
+        val jump = if (repeat >= 4) 6 else 1
         return when (key) {
             Key.DirectionDown -> { move(jump); true }
             Key.DirectionUp -> { move(-jump); true }
@@ -80,8 +81,8 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { activate(); true }
             Key.MediaPlay, Key.MediaPlayPause -> { playFocused(resume = true); true }
             Key.Search -> { openSearch(); true }
-            Key.ChannelUp -> { if (channelRows()) move(-1); channelRows() }
-            Key.ChannelDown -> { if (channelRows()) move(1); channelRows() }
+            Key.ChannelUp -> { reading(-1); channelRows() }
+            Key.ChannelDown -> { reading(1); channelRows() }
             Key.Back -> { back(); true }
             else -> false
         }
@@ -151,11 +152,8 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
             Gate.Password -> gateIndex = (gateIndex + delta).coerceIn(0, 3)
             Gate.Profiles -> if (rows.isNotEmpty()) gateIndex = (gateIndex + delta).coerceIn(0, rows.lastIndex)
             Gate.App -> when (pane) {
-                Pane.Spine -> moveSpine(delta)
-                Pane.Inspector -> {
-                    val max = (actionsFor(selected()).size - 1).coerceAtLeast(0)
-                    inspector = (inspector + delta).coerceIn(0, max)
-                }
+                Pane.Spine -> if (delta > 0 && rows.isNotEmpty()) pane = Pane.List
+                Pane.Inspector -> pane = Pane.List
                 Pane.List -> moveList(delta)
             }
         }
@@ -169,24 +167,57 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
         restore(Section.entries[next])
     }
 
+    private fun linearPage(): Boolean {
+        val kind = stack.lastOrNull()?.load?.kind ?: return false
+        return kind == "settings" || kind == "diagnostics" || kind == "search" || kind == "profiles"
+    }
+
     private fun moveList(delta: Int) {
         if (rows.isEmpty() || stack.isEmpty()) return
         val frame = stack.last()
-        val next = (frame.index + delta).coerceIn(0, rows.lastIndex)
+        val next = if (linearPage() || kotlin.math.abs(delta) > 1) {
+            if (delta < 0 && frame.index == 0) {
+                pane = Pane.Spine
+                return
+            }
+            (frame.index + delta).coerceIn(0, rows.lastIndex)
+        } else {
+            val direction = if (delta > 0) com.scotty.paramounttv.catalog.Direction.Down else com.scotty.paramounttv.catalog.Direction.Up
+            com.scotty.paramounttv.catalog.neighbor(com.scotty.paramounttv.catalog.spreadSlots(rows.size), frame.index, direction)
+                ?: if (delta < 0) {
+                    pane = Pane.Spine
+                    return
+                } else frame.index
+        }
         stack[stack.lastIndex] = frame.copy(index = next)
         inspector = 0
     }
 
+    private fun nudge(direction: com.scotty.paramounttv.catalog.Direction) {
+        if (rows.isEmpty() || stack.isEmpty() || pane != Pane.List || linearPage()) return
+        val frame = stack.last()
+        val next = com.scotty.paramounttv.catalog.neighbor(
+            com.scotty.paramounttv.catalog.spreadSlots(rows.size),
+            frame.index,
+            direction,
+        ) ?: return
+        stack[stack.lastIndex] = frame.copy(index = next)
+    }
+
     private fun left() {
         if (gate != Gate.App) return
-        pane = if (pane == Pane.Inspector) Pane.List else Pane.Spine
+        when (pane) {
+            Pane.Spine -> moveSpine(-1)
+            Pane.List -> nudge(com.scotty.paramounttv.catalog.Direction.Left)
+            Pane.Inspector -> pane = Pane.List
+        }
     }
 
     private fun right() {
         if (gate != Gate.App) return
         when (pane) {
-            Pane.Spine -> if (rows.isNotEmpty()) pane = Pane.List
-            Pane.List -> if (actionsFor(selected()).isNotEmpty()) { inspector = 0; pane = Pane.Inspector }
+            Pane.Spine -> moveSpine(1)
+            Pane.List -> nudge(com.scotty.paramounttv.catalog.Direction.Right)
             Pane.Inspector -> Unit
         }
     }
@@ -435,6 +466,12 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
             gateIndex = 0
             message = ""
         }
+    }
+
+    private fun reading(delta: Int) {
+        if (!channelRows() || rows.isEmpty() || stack.isEmpty()) return
+        val frame = stack.last()
+        stack[stack.lastIndex] = frame.copy(index = (frame.index + delta).coerceIn(0, rows.lastIndex))
     }
 
     private fun channelRows(): Boolean {
