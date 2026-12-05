@@ -35,7 +35,7 @@ enum class Section(val label: String, val load: Load) {
     Settings("Settings", Load("settings")),
 }
 
-data class Frame(val load: Load, val title: String, val index: Int = 0)
+data class Frame(val load: Load, val title: String, val index: Int = 0, val next: Int? = null)
 
 class AppModel(val browse: Browse, private val scope: CoroutineScope) {
     var gate by mutableStateOf(Gate.Welcome)
@@ -54,19 +54,38 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
     private val stack = SnapshotStateList<Frame>()
     private val memory = HashMap<Section, List<Frame>>()
     private var job: Job? = null
+    private var moreJob: Job? = null
     private var poll: Job? = null
     private var lastBack = 0L
+    private var loadingMore = false
 
     val section: Section get() = Section.entries[spine]
     val listIndex: Int get() = stack.lastOrNull()?.index ?: 0
     val pageTitle: String get() = stack.lastOrNull()?.title ?: section.label
     val pageKind: String get() = stack.lastOrNull()?.load?.kind.orEmpty()
 
+    /** Called before the first frame. A stored session opens Home with the last cached rows. */
+    fun prime() {
+        if (!browse.hasStoredSession()) return
+        gate = Gate.App
+        spine = Section.Home.ordinal
+        stack.clear()
+        stack.add(Frame(Section.Home.load, Section.Home.label))
+        val saved = browse.cached(Section.Home.load)
+        if (saved.isNotEmpty()) rows = saved
+    }
+
     fun start() {
         scope.launch {
-            val restored = browse.restore()
-            if (!restored) return@launch
-            if (browse.needsProfilePick()) showProfiles() else enter(Section.Home)
+            if (!browse.hasStoredSession()) return@launch
+            val still = browse.restore()
+            if (!still) {
+                gate = Gate.Welcome
+                rows = emptyList()
+                stack.clear()
+                return@launch
+            }
+            if (stack.isEmpty()) enter(Section.Home) else reload()
         }
     }
 
@@ -191,6 +210,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
         }
         stack[stack.lastIndex] = frame.copy(index = next)
         inspector = 0
+        maybeMore(next)
     }
 
     private fun nudge(direction: com.scotty.paramounttv.catalog.Direction) {
@@ -365,36 +385,87 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
     private fun reload() {
         val current = stack.lastOrNull() ?: return
         job?.cancel()
+        moreJob?.cancel()
+        loadingMore = false
         browse.cancel()
-        status = "Loading"
-        rows = emptyList()
+        val saved = browse.cached(current.load)
+        rows = saved
+        status = ""
         job = scope.launch {
             try {
-                val loaded = if (current.load.kind == "search") searchRows(current.load.ref) else browse.entries(current.load)
+                val slice = if (current.load.kind == "search") {
+                    com.scotty.paramounttv.catalog.Slice(searchRows(current.load.ref), null)
+                } else browse.first(current.load)
                 if (stack.lastOrNull()?.load != current.load) return@launch
-                rows = loaded
-                val counted = loaded.count { it.action != "none" && it.action != "query" && it.action != "submit-search" }
-                status = when {
-                    loaded.isEmpty() -> "Nothing here"
-                    loaded.size == 1 && loaded[0].action == "none" -> ""
-                    else -> "$counted titles"
+                rows = slice.items
+                val index = current.index.coerceIn(0, (slice.items.size - 1).coerceAtLeast(0))
+                if (stack.lastOrNull()?.load == current.load) {
+                    stack[stack.lastIndex] = stack.last().copy(index = index, next = slice.next)
                 }
-                val index = current.index.coerceIn(0, (loaded.size - 1).coerceAtLeast(0))
-                val at = stack.indexOfFirst { it.load == current.load && it.title == current.title }
-                if (at >= 0) stack[at] = stack[at].copy(index = index)
+                noteCount(slice.items)
+                browse.save(current.load, slice.items)
+                val decorated = browse.present(current.load.kind, slice.items)
+                if (stack.lastOrNull()?.load != current.load) return@launch
+                rows = applyArt(rows, decorated)
+                browse.save(current.load, rows)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                if (rows.isNotEmpty()) return@launch
                 val code = (error as? ApiException)?.code ?: "REQUEST_FAILED"
                 rows = if (code == "SIGN_IN_REQUIRED") listOf(Entry("Sign in to open this", code, "", "sign-in"))
                 else listOf(Entry("Try again", code, "", "retry"))
-                status = code
+                status = ""
             }
         }
     }
 
+    private fun maybeMore(index: Int) {
+        val frame = stack.lastOrNull() ?: return
+        val cursor = frame.next ?: return
+        if (loadingMore || rows.size - index > 6) return
+        loadingMore = true
+        val load = frame.load
+        moreJob = scope.launch {
+            try {
+                val slice = browse.more(load, cursor)
+                if (stack.lastOrNull()?.load != load) return@launch
+                val seen = rows.map { it.action + ":" + it.ref + ":" + it.title }.toSet()
+                val extra = slice.items.filter { (it.action + ":" + it.ref + ":" + it.title) !in seen }
+                rows = rows + extra
+                if (stack.lastOrNull()?.load == load) stack[stack.lastIndex] = stack.last().copy(next = slice.next)
+                noteCount(rows)
+                val decorated = browse.present(load.kind, extra)
+                if (stack.lastOrNull()?.load == load) rows = applyArt(rows, decorated)
+                browse.save(load, rows)
+            } catch (_: CancellationException) {
+            } catch (_: Exception) {
+            } finally {
+                loadingMore = false
+            }
+        }
+    }
+
+    private fun noteCount(loaded: List<Entry>) {
+        val counted = loaded.count { it.action != "none" && it.action != "query" && it.action != "submit-search" }
+        status = when {
+            loaded.isEmpty() -> ""
+            loaded.size == 1 && loaded[0].action == "none" -> ""
+            else -> "$counted titles"
+        }
+    }
+
+    private fun applyArt(current: List<Entry>, decorated: List<Entry>): List<Entry> {
+        val by = decorated.associateBy { it.action + ":" + it.ref + ":" + it.title }
+        return current.map { row ->
+            val art = by[row.action + ":" + row.ref + ":" + row.title] ?: return@map row
+            if (row.image == art.image && row.backdrop == art.backdrop && row.logo == art.logo) row
+            else row.copy(image = art.image.ifEmpty { row.image }, backdrop = art.backdrop.ifEmpty { row.backdrop }, logo = art.logo.ifEmpty { row.logo })
+        }
+    }
+
     private suspend fun searchRows(text: String): List<Entry> {
-        val results = if (text.isBlank()) emptyList() else browse.entries(Load("search", text))
+        val results = if (text.isBlank()) emptyList() else browse.first(Load("search", text)).items
         return listOf(
             Entry("Title", text, "", "query"),
             Entry("Search", if (text.isBlank()) "Type a title, then choose Search" else "Results for $text", "", "submit-search"),

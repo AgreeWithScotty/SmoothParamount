@@ -7,6 +7,7 @@ import com.scotty.paramounttv.catalog.Entry
 import com.scotty.paramounttv.catalog.Load
 import com.scotty.paramounttv.catalog.ParamountClient
 import com.scotty.paramounttv.catalog.Plan
+import com.scotty.paramounttv.catalog.Slice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -16,8 +17,14 @@ interface Browse {
     val signedIn: Boolean
     val profileName: String
     val versionName: String
+    fun hasStoredSession(): Boolean
     suspend fun restore(): Boolean
     fun needsProfilePick(): Boolean
+    fun cached(load: Load): List<Entry>
+    fun save(load: Load, rows: List<Entry>)
+    suspend fun first(load: Load): Slice
+    suspend fun more(load: Load, cursor: Int): Slice
+    suspend fun present(kind: String, rows: List<Entry>): List<Entry>
     suspend fun beginCode(): CodeStart
     suspend fun poll(): Boolean
     fun cancel()
@@ -37,33 +44,59 @@ class AndroidBrowse(context: Context) : Browse {
     private val client = ParamountClient("SmoothParamount/${BuildConfig.VERSION_NAME} (Android TV)")
     private val store = SessionStore(context.applicationContext)
     private val shelf = Shelf()
+    private val cache = CatalogCache(context.applicationContext.cacheDir)
     override val versionName: String = BuildConfig.VERSION_NAME
     override val signedIn: Boolean get() = client.signedIn
     override val profileName: String get() = client.profileName
 
-    override suspend fun restore(): Boolean = io {
-        val saved = try { store.read() } catch (_: Exception) { null }
-        if (saved != null) {
-            val device = saved.optString("device")
-            if (device.isNotEmpty()) client.deviceId = device
-            saved.optJSONObject("shelf")?.let { shelf.load(it) }
-            val cookies = saved.optJSONArray("cookies")
-            if (cookies != null && cookies.length() > 0) {
-                try {
-                    client.importCookies(cookies)
-                    client.bootstrap()
-                    client.verify()
-                    syncProfile()
-                    persist()
-                    return@io true
-                } catch (_: Exception) {
-                    client.clearAccount()
-                    persist()
-                }
-            }
-        }
-        false
+    override fun hasStoredSession(): Boolean {
+        val saved = try { store.read() } catch (_: Exception) { null } ?: return false
+        val cookies = saved.optJSONArray("cookies") ?: return false
+        return cookies.length() > 0
     }
+
+    override suspend fun restore(): Boolean = io {
+        val saved = try { store.read() } catch (_: Exception) { null } ?: return@io false
+        val device = saved.optString("device")
+        if (device.isNotEmpty()) client.deviceId = device
+        saved.optJSONObject("shelf")?.let { shelf.load(it) }
+        val cookies = saved.optJSONArray("cookies") ?: return@io false
+        if (cookies.length() == 0) return@io false
+        try {
+            client.importCookies(cookies)
+            client.bootstrap()
+            client.verify()
+            syncProfile()
+            persist()
+            true
+        } catch (error: ApiException) {
+            val dropped = error.code == "AUTHENTICATED_ACCOUNT_NOT_RETURNED" || error.code == "SIGN_IN_REQUIRED"
+            if (dropped) {
+                client.clearAccount()
+                persist()
+                false
+            } else {
+                true
+            }
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    override fun cached(load: Load): List<Entry> = cache.read(load)
+    override fun save(load: Load, rows: List<Entry>) { cache.write(load, rows) }
+    override suspend fun first(load: Load): Slice = io {
+        when (load.kind) {
+            "mine" -> Slice(shelf.mine().ifEmpty { listOf(Entry("Nothing saved on this device", "Save a title from its panel", "", "none")) }, null)
+            "progress" -> Slice(progress(), null)
+            "settings" -> Slice(settings(), null)
+            "diagnostics" -> Slice(diagnosticsRows(), null)
+            "profiles" -> Slice(client.profiles(), null)
+            else -> client.firstSlice(load)
+        }
+    }
+    override suspend fun more(load: Load, cursor: Int): Slice = io { client.moreSlice(load, cursor) }
+    override suspend fun present(kind: String, rows: List<Entry>): List<Entry> = io { client.present(kind, rows) }
 
     override fun needsProfilePick(): Boolean = client.signedIn && client.profiles().size > 1
 

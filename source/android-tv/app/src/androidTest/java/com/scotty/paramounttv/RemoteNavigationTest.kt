@@ -16,6 +16,7 @@ import com.scotty.paramounttv.catalog.CodeStart
 import com.scotty.paramounttv.catalog.Entry
 import com.scotty.paramounttv.catalog.Load
 import com.scotty.paramounttv.catalog.Plan
+import com.scotty.paramounttv.catalog.Slice
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -194,13 +195,53 @@ class RemoteNavigationTest {
     }
 }
 
+@RunWith(AndroidJUnit4::class)
+class StoredSessionTest {
+    private val fake = FakeBrowse()
+
+    init {
+        fake.stored = true
+        fake.homeCache = listOf(Entry("Cached row", "Collection", "", "home", "/cached.json", "{}"))
+        MainActivity.sourceOverride = fake
+    }
+
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    @Before fun install() { MainActivity.sourceOverride = fake }
+    @After fun clear() { MainActivity.sourceOverride = null }
+
+    @Test fun storedSessionOpensHome() {
+        rule.waitUntil(8_000) {
+            try {
+                rule.onNodeWithTag("page-title").assertTextContains("Home", ignoreCase = true)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+        rule.onNodeWithTag("welcome-selected").assertDoesNotExist()
+        rule.activity.recreate()
+        rule.waitForIdle()
+        rule.onNodeWithTag("page-title").assertTextContains("Home", ignoreCase = true)
+        rule.onNodeWithTag("welcome-selected").assertDoesNotExist()
+    }
+}
+
 class FakeBrowse : Browse {
     var signed = false
+    var stored = false
+    var homeCache: List<Entry> = emptyList()
     private val saved = LinkedHashSet<String>()
     override val signedIn get() = signed
     override val profileName = "Alex"
     override val versionName = "test"
-    override suspend fun restore() = signed
+    override fun hasStoredSession() = stored
+    override suspend fun restore() = stored || signed
+    override fun cached(load: Load) = if (load.kind == "home") homeCache else emptyList()
+    override fun save(load: Load, rows: List<Entry>) { if (load.kind == "home") homeCache = rows }
+    override suspend fun first(load: Load) = Slice(entries(load), null)
+    override suspend fun more(load: Load, cursor: Int) = Slice(emptyList<Entry>(), null)
+    override suspend fun present(kind: String, rows: List<Entry>) = rows
     override fun needsProfilePick() = signed
     override suspend fun beginCode() = CodeStart("TESTCODE", 60_000, 600_000)
     override suspend fun poll() = false

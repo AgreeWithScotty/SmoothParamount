@@ -1,0 +1,68 @@
+package com.scotty.paramounttv
+
+import com.scotty.paramounttv.catalog.Entry
+import com.scotty.paramounttv.catalog.Load
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/** Last screenful for a load, so the next launch can paint before the network answers. */
+class CatalogCache(root: File) {
+    private val dir = File(root, "catalog").apply { mkdirs() }
+
+    fun read(load: Load): List<Entry> {
+        val file = file(load)
+        if (!file.isFile) return emptyList()
+        return try {
+            val rows = JSONArray(file.readText())
+            val items = ArrayList<Entry>(rows.length())
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: continue
+                items.add(
+                    Entry(
+                        title = row.optString("title"),
+                        detail = row.optString("detail"),
+                        image = row.optString("image"),
+                        action = row.optString("action"),
+                        ref = row.optString("ref"),
+                        extra = row.optString("extra"),
+                        backdrop = row.optString("backdrop"),
+                        logo = row.optString("logo"),
+                    ),
+                )
+            }
+            items
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun write(load: Load, rows: List<Entry>) {
+        if (rows.isEmpty()) return
+        val kept = rows.take(48)
+        val array = JSONArray()
+        for (row in kept) {
+            array.put(
+                JSONObject()
+                    .put("title", row.title)
+                    .put("detail", row.detail)
+                    .put("image", row.image)
+                    .put("action", row.action)
+                    .put("ref", row.ref)
+                    .put("extra", row.extra)
+                    .put("backdrop", row.backdrop)
+                    .put("logo", row.logo),
+            )
+        }
+        try {
+            file(load).writeText(array.toString())
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun file(load: Load): File {
+        val key = listOf(load.kind, load.ref, load.extra).joinToString("|")
+        val name = key.hashCode().toUInt().toString(16) + ".json"
+        return File(dir, name)
+    }
+}

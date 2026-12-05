@@ -3,6 +3,18 @@ package com.scotty.paramounttv.catalog
 /** `step` is how many service rows this page consumed, which can exceed playable items. */
 data class Page<T>(val items: List<T>, val total: Int?, val step: Int = items.size)
 
+/** One screenful. `next` is the offset to ask for, or null when this was the last page. */
+data class Slice(val items: List<Entry>, val next: Int?)
+
+/** The following offset, or null when `total` is already covered or a short page ended the list. */
+fun sliceNext(start: Int, step: Int, total: Int?, pageSize: Int): Int? {
+    if (step <= 0) return null
+    val next = start + step
+    if (next <= start) return null
+    if (total != null) return if (next < total) next else null
+    return if (step >= pageSize) next else null
+}
+
 /**
  * Follows an offset until `total` is covered or, when the service has no total, a short page ends the list.
  * An empty page before `total` fails instead of pretending the list is complete.

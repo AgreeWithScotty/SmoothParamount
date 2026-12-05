@@ -12,6 +12,9 @@ import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.util.Collections
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * US Paramount+ apps-api. Playback uses only the session-token manifest and license
@@ -22,7 +25,7 @@ class ParamountClient(private val userAgent: String) {
     private val log = ArrayList<String>()
     private val liveFallbacks = HashMap<String, String>()
     private val dmaTokens = HashMap<String, String>()
-    @Volatile var connection: HttpURLConnection? = null
+    private val connections = Collections.synchronizedSet(HashSet<HttpURLConnection>())
     var deviceId: String = randomDevice()
     var locale: String = "en-us"
     var account: JSONObject? = null
@@ -31,7 +34,11 @@ class ParamountClient(private val userAgent: String) {
     val signedIn: Boolean get() = account != null
     val profileName: String get() = account?.optJSONObject("activeProfile")?.text("name") ?: ""
 
-    fun cancel() { connection?.disconnect() }
+    fun cancel() {
+        val open = connections.toList()
+        connections.clear()
+        for (connection in open) runCatching { connection.disconnect() }
+    }
     fun diagnostics(): String = synchronized(log) { log.joinToString("\n") }
 
     fun clearAccount() {
@@ -175,6 +182,179 @@ class ParamountClient(private val userAgent: String) {
         "home-open" -> openHome(load.ref, load.extra)
         "keep" -> keepWatching()
         else -> throw ApiException("dispatch", "UNSUPPORTED_LOAD", 0)
+    }
+
+    /** The first screenful. Does not walk later pages and does not wait on artwork. */
+    fun firstSlice(load: Load): Slice = slice(load, 0)
+
+    /** The following screenful. `cursor` is the offset [firstSlice] returned. */
+    fun moreSlice(load: Load, cursor: Int): Slice = slice(load, cursor)
+
+    /**
+     * Fills artwork for rows that arrived without it. Requests run together.
+     * A failed row keeps its title.
+     */
+    fun present(kind: String, rows: List<Entry>): List<Entry> = when (kind) {
+        "home", "collections" -> parallel(rows) { paintRow(it) }
+        "groups" -> parallel(rows) { paintGroup(it) }
+        "genres" -> parallel(rows) { paintGenre(it) }
+        else -> rows
+    }
+
+    private fun slice(load: Load, cursor: Int): Slice = when (load.kind) {
+        "home" -> homeSlice(cursor)
+        "groups" -> Slice(groups(), null)
+        "group" -> Slice(group(load.ref), null)
+        "genres" -> Slice(genres(get("/v3.0/androidphone/movies/genre.json", emptyMap(), "genres")), null)
+        "movies" -> movieSlice(load.ref, cursor)
+        "collections" -> collectionSlice()
+        "hub" -> Slice(hub(load.ref), null)
+        "hub-videos" -> Slice(hubVideos(load.ref), null)
+        "channels" -> channelSlice(cursor)
+        "guide" -> guideSlice(load.ref, cursor)
+        "sports" -> sportsSlice()
+        "search" -> Slice(if (load.ref.isBlank()) emptyList() else search(load.ref), null)
+        "show" -> Slice(show(load.ref), null)
+        "episodes" -> episodeSlice(load.ref, load.extra, cursor)
+        "related" -> Slice(related(load.ref), null)
+        "home-open" -> openHomeSlice(load.ref, load.extra, cursor)
+        else -> throw ApiException("dispatch", "UNSUPPORTED_LOAD", 0)
+    }
+
+    private fun homeSlice(start: Int): Slice {
+        val page = homePage(start, 12)
+        return Slice(page.items, sliceNext(start, page.step, page.total, 12))
+    }
+
+    private fun movieSlice(genre: String, start: Int): Slice {
+        if (genre == "popular") return Slice(trending(get("/v3.0/androidphone/movies/trending.json", emptyMap(), "movies")), null)
+        val page = moviePage(genre, start, 40)
+        return Slice(page.items, sliceNext(start, page.step, page.total, 40))
+    }
+
+    private fun episodeSlice(sectionId: String, season: String, begin: Int): Slice {
+        val page = episodePage(sectionId, season, begin, 40)
+        return Slice(page.items, sliceNext(begin, page.step, page.total, 40))
+    }
+
+    private fun channelSlice(start: Int): Slice {
+        val dma = dmaOnce()
+        val query = linkedMapOf(
+            "start" to start.toString(),
+            "rows" to "24",
+            "_clientRegion" to "US",
+            "showListing" to "true",
+            "addOns" to "",
+        )
+        if (dma != null) query["dma"] = dma
+        val page = channelPage(get("/v3.0/androidphone/live/channels.json", query, "live_channels"))
+        return Slice(page.items, sliceNext(start, page.step, page.total, 24))
+    }
+
+    private fun guideSlice(slug: String, start: Int): Slice {
+        val body = get(
+            "/v3.0/androidphone/live/channels/${safeToken(slug)}/listings.json",
+            mapOf("start" to start.toString(), "rows" to "25", "_clientRegion" to "US", "showListing" to "true"),
+            "guide",
+        )
+        val rows = body.optJSONArray("listing") ?: JSONArray()
+        if (!body.has("total")) throw ApiException("guide", "GUIDE_TOTAL_MISSING", 0)
+        val page = Page(listings(rows), body.getInt("total"), rows.length())
+        return Slice(page.items, sliceNext(start, page.step, page.total, 25))
+    }
+
+    private fun collectionSlice(): Slice {
+        val first = homePage(0, 40)
+        val picked = ArrayList<Entry>()
+        picked.addAll(first.items.filter { it.detail == "promotion" || it.detail == "brands" })
+        val more = sliceNext(0, first.step, first.total, 40)
+        if (picked.isEmpty() && more != null) {
+            picked.addAll(homePage(more, 40).items.filter { it.detail == "promotion" || it.detail == "brands" })
+        }
+        if (picked.isEmpty()) throw ApiException("collections", "NO_COLLECTIONS", 0)
+        return Slice(picked, null)
+    }
+
+    private fun sportsSlice(): Slice {
+        val showGroup = groups().firstOrNull { it.title.equals("Sports", true) }
+        val shows = if (showGroup != null) group(showGroup.ref).take(18) else emptyList()
+        val films = try { moviePage("sports", 0, 12).items } catch (_: Exception) { emptyList() }
+        return Slice(shows + films, null)
+    }
+
+    private fun openHomeSlice(path: String, paramsJson: String, start: Int): Slice {
+        val safe = servicePath(path)
+        val params = linkedMapOf<String, String>()
+        val extra = if (paramsJson.isBlank()) JSONObject() else JSONObject(paramsJson)
+        val keys = extra.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val value = extra.opt(key)
+            if (value != null && value != JSONObject.NULL) params[key] = value.toString()
+        }
+        params["rows"] = "24"
+        params["start"] = start.toString()
+        params.putIfAbsent("_clientRegion", "US")
+        account?.optJSONObject("activeProfile")?.text("userId")?.takeIf { it.isNotEmpty() }?.let { params.putIfAbsent("userId", it) }
+        val body = get("/v3.0/androidphone$safe", params, "collection")
+        val items = when {
+            safe.endsWith("/promotions.json") -> promotions(body)
+            safe.endsWith("/listings.json") -> listings(body.optJSONArray("listing") ?: JSONArray())
+            safe.endsWith("/channels.json") -> channelPage(body).items
+            else -> carousel(body)
+        }
+        val total = when {
+            body.has("total") -> body.getInt("total")
+            body.has("numFound") -> body.getInt("numFound")
+            else -> null
+        }
+        return Slice(items, sliceNext(start, items.size, total, 24))
+    }
+
+    private var dmaCached = false
+    private var dmaValue: String? = null
+
+    private fun dmaOnce(): String? {
+        if (dmaCached) return dmaValue
+        dmaCached = true
+        dmaValue = try { localDma() } catch (_: Exception) { null }
+        return dmaValue
+    }
+
+    private fun parallel(rows: List<Entry>, block: (Entry) -> Entry): List<Entry> {
+        if (rows.isEmpty()) return rows
+        val pool = Executors.newFixedThreadPool(6)
+        try {
+            val jobs = rows.map { row -> pool.submit<Entry> { runCatching { block(row) }.getOrDefault(row) } }
+            return jobs.mapIndexed { index, job -> runCatching { job.get(25, TimeUnit.SECONDS) }.getOrElse { rows[index] } }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    private fun paintRow(row: Entry): Entry {
+        if (row.action != "home" || row.image.isNotEmpty() || row.backdrop.isNotEmpty()) return row
+        val sampled = try { sampleArts(row) } catch (_: Exception) { emptyList() }
+        val items = sampled.ifEmpty { try { search(row.title.take(48)).take(4) } catch (_: Exception) { emptyList() } }
+        val poster = items.firstOrNull { it.image.isNotEmpty() }?.image.orEmpty()
+        val land = items.firstOrNull { it.backdrop.isNotEmpty() }?.backdrop.orEmpty()
+        if (poster.isEmpty() && land.isEmpty()) return row
+        return row.copy(image = poster, backdrop = land.ifEmpty { poster })
+    }
+
+    private fun paintGroup(row: Entry): Entry {
+        if (row.backdrop.isNotEmpty() || row.image.isNotEmpty()) return row
+        val art = try { firstShowArt(row.ref) } catch (_: Exception) { "" }
+        return if (art.isEmpty()) row else row.copy(backdrop = art)
+    }
+
+    private fun paintGenre(row: Entry): Entry {
+        if (row.image.isNotEmpty() || row.backdrop.isNotEmpty()) return row
+        val first = try {
+            if (row.ref == "popular") trending(get("/v3.0/androidphone/movies/trending.json", emptyMap(), "genre_art")).firstOrNull()
+            else moviePage(row.ref, 0, 1).items.firstOrNull()
+        } catch (_: Exception) { null } ?: return row
+        return row.copy(image = first.image, backdrop = first.backdrop.ifEmpty { first.image }, logo = first.logo)
     }
 
     fun moviePage(genre: String, start: Int, rows: Int): Page<Entry> {
@@ -648,7 +828,7 @@ class ParamountClient(private val userAgent: String) {
             val value = extra.opt(key)
             if (value != null && value != JSONObject.NULL) params[key] = value.toString()
         }
-        params["rows"] = "8"
+        params["rows"] = "3"
         params["start"] = "0"
         params["_clientRegion"] = "US"
         val body = get("/v3.0/androidphone" + servicePath(row.ref), params, "home_art")
@@ -697,7 +877,7 @@ class ParamountClient(private val userAgent: String) {
                 throw ApiException(stage, "UNEXPECTED_API_ORIGIN", 0)
             }
             val connection = (uri.toURL() as URL).openConnection() as HttpURLConnection
-            this.connection = connection
+            connections.add(connection)
             try {
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = 15000
@@ -762,8 +942,8 @@ class ParamountClient(private val userAgent: String) {
                 note(stage, "success", status)
                 return json
             } finally {
+                connections.remove(connection)
                 connection.disconnect()
-                if (this.connection == connection) this.connection = null
             }
         }
         throw ApiException(stage, "TOO_MANY_REDIRECTS", 0)
