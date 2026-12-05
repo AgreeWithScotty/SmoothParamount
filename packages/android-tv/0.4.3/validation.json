@@ -1,0 +1,20 @@
+{
+  "time_utc": "2026-12-05T00:28:52Z",
+  "release": "0.4.3-magazine-tv-private",
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "version_code": 7,
+  "apk_sha256": "5e0b7905c06168a88fbc48a6bc737c7d208d8c800f63e024d28d4e1c6016181d",
+  "signature": "android-debug",
+  "signature_sha256": "5cd4daaa27634298f7e1b3a3a42833b19687739ccf042e2fdf8bf3ab4ba14379",
+  "private_preview_keystore_present": false,
+  "unit_tests": {
+    "PageWalkerTest": 5,
+    "ParseTest": 7,
+    "MagazineTest": 6,
+    "LiveCatalogTest": 3,
+    "failures": 0
+  },
+  "account_login_verified": false,
+  "protected_playback_verified": false,
+  "public_release_authorized": false
+}

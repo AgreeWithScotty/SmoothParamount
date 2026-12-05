@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
@@ -59,7 +61,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import com.scotty.paramounttv.catalog.Entry
-import com.scotty.paramounttv.catalog.spreadSlots
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -74,7 +75,8 @@ private val navType = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = 
 private val tileType = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = Paper)
 private val meta = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 16.sp, color = Paper)
 
-private val stills = object : android.util.LruCache<String, ImageBitmap>(18) {}
+private val stills = object : android.util.LruCache<String, ImageBitmap>(36) {}
+private var artDir: java.io.File? = null
 
 @Composable
 internal fun Type(text: String, style: TextStyle, modifier: Modifier = Modifier) {
@@ -94,8 +96,10 @@ private fun linearKind(kind: String) = kind == "settings" || kind == "diagnostic
 
 @Composable
 fun TvApp(browse: Browse) {
+    val context = LocalContext.current
+    artDir = context.cacheDir.resolve("stills").apply { mkdirs() }
     val scope = rememberCoroutineScope()
-    val model = remember { AppModel(browse, scope) }
+    val model = remember { AppModel(browse, scope).also { it.prime() } }
     LaunchedEffect(Unit) { model.start() }
     DisposableEffect(model) {
         MainActivity.onRemoteBack = { model.back() }
@@ -251,6 +255,7 @@ private fun Magazine(model: AppModel) {
             val logo = model.rows.firstOrNull { it.logo.isNotEmpty() }?.logo
             if (showSpread && logo != null) Still(logo, Modifier.height(64.dp).padding(bottom = 8.dp), ContentScale.Fit)
             Spread(model, Modifier.weight(1f))
+            LaunchedEffect(model.rows) { prefetch(model.rows) }
         }
     }
 }
@@ -287,13 +292,13 @@ private fun Spread(model: AppModel, modifier: Modifier) {
         }
     }
     if (model.rows.isEmpty()) {
-        Type(if (model.status == "Loading") "Loading" else "Nothing here", tileType, modifier.padding(top = 24.dp))
+        Skeleton(modifier)
         return
     }
     LazyColumn(state = state, modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (linear) {
             items(model.rows.size) { index ->
-                ArtTile(model, index, 120.dp, Modifier.fillMaxWidth(), field)
+                ArtTile(model, index, wide = true, modifier = Modifier.fillMaxWidth().height(96.dp), field = field)
             }
         } else {
             val count = model.rows.size
@@ -306,18 +311,20 @@ private fun Spread(model: AppModel, modifier: Modifier) {
             items(bands.size) { band ->
                 val ids = bands[band]
                 if (band % 2 == 0) {
-                    Row(Modifier.fillMaxWidth().height(300.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ArtTile(model, ids[0], 300.dp, Modifier.weight(7f).fillMaxSize(), field)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ArtTile(model, ids[0], wide = true, modifier = Modifier.weight(2f).aspectRatio(16f / 9f), field = field)
                         if (ids.size > 1) {
-                            Column(Modifier.weight(5f).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                ArtTile(model, ids[1], 144.dp, Modifier.fillMaxWidth().weight(1f), field)
-                                if (ids.size > 2) ArtTile(model, ids[2], 144.dp, Modifier.fillMaxWidth().weight(1f), field)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                ArtTile(model, ids[1], wide = true, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), field = field)
+                                if (ids.size > 2) ArtTile(model, ids[2], wide = true, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), field = field)
                             }
                         }
                     }
                 } else {
-                    Row(Modifier.fillMaxWidth().height(180.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ids.forEach { id -> ArtTile(model, id, 180.dp, Modifier.weight(1f).fillMaxSize(), field) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ids.forEach { id ->
+                            ArtTile(model, id, wide = false, modifier = Modifier.weight(1f).aspectRatio(2f / 3f), field = field)
+                        }
                     }
                 }
             }
@@ -326,12 +333,28 @@ private fun Spread(model: AppModel, modifier: Modifier) {
 }
 
 @Composable
-private fun ArtTile(model: AppModel, index: Int, height: Dp, modifier: Modifier, field: FocusRequester) {
+private fun Skeleton(modifier: Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.weight(2f).aspectRatio(16f / 9f).background(Tile))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Tile))
+                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Tile))
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            repeat(3) { Box(Modifier.weight(1f).aspectRatio(2f / 3f).background(Tile)) }
+        }
+    }
+}
+
+@Composable
+private fun ArtTile(model: AppModel, index: Int, wide: Boolean, modifier: Modifier, field: FocusRequester) {
     val entry = model.rows.getOrNull(index) ?: return
     val selected = model.pane == Pane.List && model.listIndex == index
     val scale by animateFloatAsState(if (selected) 1.04f else 1f, tween(120), label = "tile")
-    val feature = spreadSlots(model.rows.size).getOrNull(index)?.w ?: 0
-    val art = if (feature >= 7) entry.backdrop.ifEmpty { entry.image } else entry.image.ifEmpty { entry.backdrop }
+    val art = if (wide) entry.backdrop.ifEmpty { entry.image } else entry.image.ifEmpty { entry.backdrop }
+    val mark = if (wide) entry.logo else ""
     Box(
         modifier.graphicsLayer { scaleX = scale; scaleY = scale; clip = true }
             .background(Tile)
@@ -353,17 +376,13 @@ private fun ArtTile(model: AppModel, index: Int, height: Dp, modifier: Modifier,
                 },
             )
         } else {
-            if (art.isNotEmpty()) {
-                val scale = if (entry.action == "guide") ContentScale.Fit else ContentScale.Crop
-                Still(art, Modifier.fillMaxSize().padding(if (entry.action == "guide") 28.dp else 0.dp), scale)
-            }
-            Box(Modifier.fillMaxWidth().height(if (selected) 96.dp else 0.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE60E0E10)))))
-            if (selected || art.isEmpty()) {
-                Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
-                    Type(entry.title, tileType)
-                    val line = friendly(entry.detail).lineSequence().firstOrNull().orEmpty()
-                    if (selected && line.isNotBlank()) Type(line, meta.copy(color = Muted))
-                }
+            if (art.isNotEmpty()) Still(art, Modifier.fillMaxSize().padding(if (entry.action == "guide") 18.dp else 0.dp), ContentScale.Fit)
+            if (mark.isNotEmpty()) Still(mark, Modifier.align(Alignment.TopStart).padding(12.dp).height(36.dp), ContentScale.Fit)
+            Box(Modifier.fillMaxWidth().height(72.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE60E0E10)))))
+            Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
+                Type(entry.title, tileType)
+                val line = friendly(entry.detail).lineSequence().firstOrNull().orEmpty()
+                if (selected && line.isNotBlank()) Type(line, meta.copy(color = Muted))
             }
         }
     }
@@ -385,19 +404,40 @@ private fun Still(url: String, modifier: Modifier, scale: ContentScale) {
     if (image != null) Image(bitmap = image, contentDescription = "", modifier = modifier, contentScale = scale)
 }
 
+private suspend fun prefetch(rows: List<Entry>) {
+    val urls = rows.take(12).flatMap { listOf(it.backdrop, it.image, it.logo) }.filter { it.startsWith("https://") }.distinct()
+    withContext(Dispatchers.IO) {
+        for (url in urls) {
+            if (stills.get(url) == null) loadStill(url)?.let { stills.put(url, it) }
+        }
+    }
+}
+
+private fun artFile(url: String): java.io.File? {
+    val root = artDir ?: return null
+    val name = url.hashCode().toUInt().toString(16) + ".img"
+    return java.io.File(root, name)
+}
+
 private fun loadStill(url: String): ImageBitmap? {
     val host = java.net.URI(url).host ?: return null
     val allowed = host == "www.paramountplus.com" || host.endsWith(".paramountplus.com") || host.endsWith(".cbsig.net") || host.endsWith(".paramount.tech")
     if (!allowed || !com.scotty.paramounttv.catalog.ParamountClient.https(url)) return null
+    val cached = artFile(url)
+    if (cached != null && cached.isFile && cached.length() > 0) {
+        val decoded = android.graphics.BitmapFactory.decodeFile(cached.absolutePath)
+        if (decoded != null) return decoded.asImageBitmap()
+    }
     return try {
         val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
         connection.instanceFollowRedirects = false
-        connection.connectTimeout = 10000
-        connection.readTimeout = 15000
+        connection.connectTimeout = 8000
+        connection.readTimeout = 12000
         connection.setRequestProperty("User-Agent", "SmoothParamount/${BuildConfig.VERSION_NAME} (Android TV)")
         if (connection.responseCode != 200) return null
         if (connection.contentType?.startsWith("image/") != true) return null
-        val bytes = com.scotty.paramounttv.catalog.ParamountClient.readBounded(connection.inputStream, 6 * 1024 * 1024)
+        val bytes = com.scotty.paramounttv.catalog.ParamountClient.readBounded(connection.inputStream, 2 * 1024 * 1024)
+        cached?.writeBytes(bytes)
         val decoded = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
         decoded.asImageBitmap()
     } catch (_: Exception) {

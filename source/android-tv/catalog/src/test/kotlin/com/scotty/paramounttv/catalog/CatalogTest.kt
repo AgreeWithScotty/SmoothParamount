@@ -28,6 +28,13 @@ class MagazineTest {
         assertEquals(null, neighbor(spreadSlots(4), 0, Direction.Left))
     }
 
+    @Test fun sliceStopsAtTheReportedTotal() {
+        assertEquals(40, sliceNext(0, 40, 49, 40))
+        assertEquals(null, sliceNext(40, 9, 49, 40))
+        assertEquals(null, sliceNext(0, 12, 12, 12))
+        assertEquals(null, sliceNext(0, 0, 10, 40))
+    }
+
     @Test fun aRepeatedHeroUsesTheNextTitlesArt() {
         val first = artCandidates(listOf(
             Entry("A", image = "thumb-a", action = "play", backdrop = "lightning"),

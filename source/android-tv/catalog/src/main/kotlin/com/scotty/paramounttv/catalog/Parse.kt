@@ -64,7 +64,7 @@ private val posterKeys = listOf(
     "filepath_movie_poster", "filepathPromoTilePosterImage",
 )
 private val backdropKeys = listOf(
-    "filepath_show_hero_landscape", "filepath_backdrop_xr", "filepath_brand_hero",
+    "filepath_show_hero_landscape", "filepath_tile_landscape_xr", "filepath_backdrop_xr", "filepath_brand_hero",
     "filepath_movie_hero_sky", "filepathBackgroundHeroImage", "filepathOTTImage",
 )
 private val logoKeys = listOf("filepath_title_logo_regular", "filepath_title_logo_center", "filepath_title_logo_left")
@@ -78,9 +78,9 @@ fun assetUrl(assets: JSONObject?, keys: List<String>, width: String): String {
     return ""
 }
 
-fun posterUrl(assets: JSONObject?): String = assetUrl(assets, posterKeys, "w800")
-fun backdropUrl(assets: JSONObject?): String = assetUrl(assets, backdropKeys, "w1920")
-fun logoUrl(assets: JSONObject?): String = assetUrl(assets, logoKeys, "w800")
+fun posterUrl(assets: JSONObject?): String = assetUrl(assets, posterKeys, "w400")
+fun backdropUrl(assets: JSONObject?): String = assetUrl(assets, backdropKeys, "w800")
+fun logoUrl(assets: JSONObject?): String = assetUrl(assets, logoKeys, "w400")
 fun promoArt(info: JSONObject?): String = posterUrl(info).ifEmpty { backdropUrl(info) }
 
 private fun artFile(assets: JSONObject?): String = posterUrl(assets).ifEmpty { backdropUrl(assets) }
@@ -123,9 +123,10 @@ fun videoEntry(row: JSONObject): Entry? {
     val about = source.text("shortDescription").ifBlank { source.text("description") }
     val detail = listOf(parts.joinToString(" · "), about).filter { it.isNotBlank() }.joinToString("\n")
     val assets = source.optJSONObject("showAssets") ?: source.optJSONObject("movieAssets") ?: row.optJSONObject("movieAssets")
-    val image = thumbnail(source).ifEmpty { posterUrl(assets) }
+    val poster = posterUrl(assets)
+    val land = backdropUrl(assets).ifEmpty { thumbnail(source) }
     val live = if (source.optBoolean("isLive") || row.optBoolean("isLive")) "live" else ""
-    return Entry(title, detail, image, "play", id, live, backdropUrl(assets).ifEmpty { image }, logoUrl(assets))
+    return Entry(title, detail, poster, "play", id, live, land, logoUrl(assets))
 }
 
 fun showEntry(row: JSONObject): Entry? {
@@ -134,7 +135,7 @@ fun showEntry(row: JSONObject): Entry? {
     val title = row.text("title").ifBlank { row.text("showTitle") }.ifBlank { row.text("relatedShowTitle") }.ifBlank { "Series" }
     val about = row.text("about").ifBlank { row.text("relatedShowAboutCopy") }.ifBlank { row.text("category") }
     val assets = row.optJSONObject("showAssets")
-    return Entry(title, about, posterUrl(assets).ifEmpty { backdropUrl(assets) }, "show", id, "", backdropUrl(assets), logoUrl(assets))
+    return Entry(title, about, posterUrl(assets), "show", id, "", backdropUrl(assets), logoUrl(assets))
 }
 
 fun genres(json: JSONObject): List<Entry> {

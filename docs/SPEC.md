@@ -1,14 +1,14 @@
-# Smooth Paramount 0.4.2
+# Smooth Paramount 0.4.3
 
-Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.4.2-magazine-tv-private` (versionCode 6).
+Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.4.3-magazine-tv-private` (versionCode 7).
 
 ## Design
 
-**Magazine.** Each screen is a scrollable spread of artwork, not a text menu and not a hero banner with horizontal rows. Tiles use Paramount+ posters, hero landscapes, title logos, promo art, and channel logos. A repeating spread places one wide feature tile, two tiles stacked beside it, then three smaller tiles, and that pattern continues down the page. Every home row samples that carousel (the request includes the row’s `carouselId`) and the tile shows that artwork. Movie genres do the same. The usual choice is the first title’s hero. When that image is already on another tile in the list, the row takes the next title whose art is still unused. Show groups use the first series poster.
+**Magazine.** Each screen is a scrollable spread of artwork, not a text menu and not a hero banner with horizontal rows. Tiles use Paramount+ posters, hero landscapes, title logos, promo art, and channel logos. A repeating spread places one wide feature tile, two tiles stacked beside it, then three smaller tiles, and that pattern continues down the page. The first screen shows the last cached rows immediately, then replaces them from the network without moving focus. A section asks for one page and paints it before the next page. Further pages load when focus nears the end. Home rows, show groups, and genres pick up artwork after the titles are on screen, several requests at once. Portrait tiles are 2:3 and use the poster. Landscape tiles are 16:9 and use the hero or thumbnail. Art is fitted inside the tile, and the title stays visible. Poster requests are 400px wide and landscapes 800px wide.
 
-Type is a heavy sans-serif. The screen title is a masthead. Section names sit in one compact line across the top. On a focused tile the title and one line of meta sit on a bottom scrim. Unfocused tiles are the art. Focus scales the tile to 1.04 in about 120ms and draws a 3px white outline.
+Type is a heavy sans-serif. The screen title is a masthead. Section names sit in one compact line across the top. Every tile shows its title. On a focused tile one line of meta sits under the title. Focus scales the tile to 1.04 in about 120ms and draws a 3px white outline.
 
-A series page lays the show’s landscape hero full-bleed behind the spread, with the title logo when the service returned one, and season tiles that carry the poster. Episodes are thumbnail tiles. The live guide uses the same tile chrome. Channel logos are fitted inside the tile so the mark stays whole. Margins are 48dp horizontal and 24dp vertical. Poster requests are 800px wide and backdrops 1920px wide.
+A series page lays the show’s landscape hero full-bleed behind the spread, with the title logo when the service returned one, and season tiles that carry the poster. Episodes are thumbnail tiles. The live guide uses the same tile chrome. Channel logos are fitted inside the tile so the mark stays whole. Margins are 48dp horizontal and 24dp vertical. Poster requests are 400px wide and landscapes 800px wide.
 
 ## Navigation
 

@@ -1,10 +1,10 @@
 # Smooth Paramount — Android TV
 
-Version **0.4.2-magazine-tv-private** is the US Paramount+ account client in Kotlin and Jetpack Compose for TV, with Media3/Widevine playback. Screens, focus, and the onn remote are specified in `/docs/SPEC.md`. The service routes are in `/docs/SERVICE.md`. The APK has no WebView. Watch actions stay in the Media3 player.
+Version **0.4.3-magazine-tv-private** is the US Paramount+ account client in Kotlin and Jetpack Compose for TV, with Media3/Widevine playback. Screens, focus, and the onn remote are specified in `/docs/SPEC.md`. The service routes are in `/docs/SERVICE.md`. The APK has no WebView. Watch actions stay in the Media3 player.
 
 ## Install
 
-Install `../../packages/android-tv/0.4.2/SmoothParamount-0.4.2-magazine-tv-private.apk` on Android TV / Google TV, Android 8 or later. App label: **Smooth Paramount**. Repository application ID: `com.agreewithscotty.smoothparamount`. The historical browsing prototype used a different ID. The 0.4.2 test APK is signed with the debug keystore when the private preview key is not on the build machine, so it will not replace an install signed with the 0.3.0 private key.
+Install `../../packages/android-tv/0.4.3/SmoothParamount-0.4.3-magazine-tv-private.apk` on Android TV / Google TV, Android 8 or later. App label: **Smooth Paramount**. Repository application ID: `com.agreewithscotty.smoothparamount`. The historical browsing prototype used a different ID. The 0.4.3 test APK is signed with the debug keystore when the private preview key is not on the build machine, so it will not replace an install signed with the 0.3.0 private key.
 
 Use your own subscription. Enter credentials only in the TV app, or use the app’s real activation code at `paramountplus.com/androidtv`. Never post passwords or codes in chat/reports.
 

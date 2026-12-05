@@ -119,7 +119,7 @@ DASH (`.mpd`) and HLS are both handed to Media3. Subtitles and audio are the tra
 
 ## Artwork
 
-Poster and thumbnail URLs are either an `https` thumbnail from the title or `https://www.paramountplus.com/thumbnails/photos/w800/` plus a `files/…` asset path. The image request allows only `paramountplus.com`, `*.cbsig.net`, and `*.paramount.tech`, follows no cross-origin redirect, and sends no cookies.
+Poster and thumbnail URLs are either an `https` thumbnail from the title or `https://www.paramountplus.com/thumbnails/photos/w400/` (poster) or `w800/` (landscape) plus a `files/…` asset path. The image request allows only `paramountplus.com`, `*.cbsig.net`, and `*.paramount.tech`, follows no cross-origin redirect, and sends no cookies. The screen asks for one page, then the next offset when focus nears the end. It does not walk a whole genre, guide, or home document before the first tile is drawn.
 
 ## What is not in this client
 
