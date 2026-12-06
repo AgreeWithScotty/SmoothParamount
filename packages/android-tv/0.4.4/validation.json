@@ -26,5 +26,15 @@
   "authenticated_login_verified": false,
   "protected_playback_verified": false,
   "limits": "Fresh account activation and licensed first-frame/advancing playback still pending.",
-  "publication_authorized": false
+  "publication_authorized": false,
+  "github_ci": {
+    "main": {
+      "url": "https://github.com/AgreeWithScotty/SmoothParamount/actions/runs/47718483330",
+      "conclusion": "success"
+    },
+    "testing": {
+      "url": "https://github.com/AgreeWithScotty/SmoothParamount/actions/runs/47718483493",
+      "conclusion": "success"
+    }
+  }
 }
