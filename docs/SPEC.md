@@ -1,6 +1,6 @@
-# Smooth Paramount 0.4.3
+# Smooth Paramount 0.4.4
 
-Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.4.3-magazine-tv-private` (versionCode 7).
+Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.4.4-onn-tv-private` (versionCode 8).
 
 ## Design
 
@@ -102,3 +102,7 @@ onn 4K (Google TV) keys this app handles:
 | App shortcut buttons | Not delivered to an ordinary app. They are launched by the system. |
 
 Welcome’s first focus is Activation code, then Email and password, then Browse the catalog.
+
+## ONN 0.4.4 corrections
+
+OK on a movie or episode opens its native title panel. Up/Down selects Play, Resume when a mark exists, or Save/Remove; OK performs it and Back returns to the selected tile. A series has a Save series/Remove series action and a saved series reopens its seasons. Player controls hide after five seconds, and a D-pad press shows them again. Audio/subtitle Back closes the track picker first. Media Play plays rather than toggles; Media Pause pauses. Leaving the app pauses playback. Errors offer Try again to obtain a fresh playback plan.

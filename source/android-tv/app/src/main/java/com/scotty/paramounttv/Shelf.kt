@@ -55,7 +55,7 @@ class Shelf {
         .put("title", entry.title)
         .put("detail", entry.detail)
         .put("image", entry.image)
-        .put("action", "play")
+        .put("action", entry.action)
         .put("ref", entry.ref)
         .put("extra", entry.extra)
         .put("position", positionMs)
@@ -63,7 +63,7 @@ class Shelf {
     private fun entry(json: JSONObject): Entry {
         val position = json.optLong("position")
         val detail = if (position > 0) "Resume ${position / 60000} min" else json.optString("detail")
-        return Entry(json.optString("title"), detail, json.optString("image"), "play", json.optString("ref"), json.optString("extra"))
+        return Entry(json.optString("title"), detail, json.optString("image"), json.optString("action", "play"), json.optString("ref"), json.optString("extra"))
     }
 
     private fun dump(source: Map<String, Map<String, JSONObject>>): JSONObject {

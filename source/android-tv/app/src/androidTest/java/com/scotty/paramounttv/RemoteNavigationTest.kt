@@ -126,12 +126,26 @@ class RemoteNavigationTest {
         ok()
         await("selected-row", "One")
         ok()
+        await("selected-row", "Play")
+        down()
+        await("selected-row", "Save")
+        ok()
+        await("selected-row", "Remove")
+        up(); ok()
         await("player-note", "No playback session")
         await("selected-row", "Play or pause")
+        down(); down(); down(); ok()
+        androidx.test.uiautomator.UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        rule.waitForIdle()
+        rule.onNodeWithTag("screen-player").assertIsDisplayed()
+        await("selected-row", "Subtitles and audio")
+        up(); up(); up()
         down()
         await("selected-row", "Back 10 seconds")
         mediaPlayPause()
         rule.onNodeWithTag("player-paused").assertIsDisplayed()
+        back()
+        await("selected-row", "Play")
         back()
         await("selected-row", "One")
         rule.onNodeWithTag("selected-spine").assertDoesNotExist()
@@ -220,7 +234,7 @@ class StoredSessionTest {
             }
         }
         rule.onNodeWithTag("welcome-selected").assertDoesNotExist()
-        rule.activity.recreate()
+        rule.activityRule.scenario.recreate()
         rule.waitForIdle()
         rule.onNodeWithTag("page-title").assertTextContains("Home", ignoreCase = true)
         rule.onNodeWithTag("welcome-selected").assertDoesNotExist()
@@ -228,6 +242,7 @@ class StoredSessionTest {
 }
 
 class FakeBrowse : Browse {
+    var completeActivation = false
     var signed = false
     var stored = false
     var homeCache: List<Entry> = emptyList()
@@ -243,13 +258,15 @@ class FakeBrowse : Browse {
     override suspend fun more(load: Load, cursor: Int) = Slice(emptyList<Entry>(), null)
     override suspend fun present(kind: String, rows: List<Entry>) = rows
     override fun needsProfilePick() = signed
-    override suspend fun beginCode() = CodeStart("TESTCODE", 60_000, 600_000)
-    override suspend fun poll() = false
+    override suspend fun beginCode() = CodeStart("TESTCODE", if (completeActivation) 10 else 60_000, 600_000)
+    override suspend fun poll(): Boolean { if (completeActivation) signed = true; return completeActivation }
     override fun cancel() = Unit
     override suspend fun password(email: String, password: String) { signed = email.isNotEmpty() && password.isNotEmpty() }
     override suspend fun signOut() { signed = false }
     override suspend fun switchProfile(id: String) = Unit
-    override suspend fun entries(load: Load): List<Entry> = when (load.kind) {
+    override suspend fun entries(load: Load): List<Entry> {
+        if (load.kind == "profiles") kotlinx.coroutines.delay(10)
+        return when (load.kind) {
         "home" -> List(20) { Entry("Home row $it", "Collection", "", "home", "/row/$it.json", "{}") }
         "groups" -> listOf(Entry("Dramas", "Shows", "", "group", "611"), Entry("Comedies", "Shows", "", "group", "605"))
         "group" -> listOf(Entry("Yellowjackets", "Drama", "", "show", "61457230"))
@@ -282,6 +299,7 @@ class FakeBrowse : Browse {
         "diagnostics" -> listOf(Entry("home success http=200", "", "", "none"))
         "profiles" -> listOf(Entry("Alex", "Active", "", "profile", "a"), Entry("Sam", "Switch", "", "profile", "b"))
         else -> listOf(Entry("Empty", "", "", "none"))
+        }
     }
     override suspend fun plan(contentId: String, resume: Boolean, live: Boolean, title: String) =
         Plan("", "", "", contentId, title, 0, live, false)

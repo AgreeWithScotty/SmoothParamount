@@ -37,6 +37,7 @@ interface Browse {
     fun isSaved(ref: String): Boolean
     fun progressOf(ref: String): Long
     fun diagnostics(): String
+    fun playbackEvent(stage: String, outcome: String) {}
     fun noteProgress(contentId: String, title: String, image: String, positionMs: Long, finished: Boolean, live: Boolean)
 }
 
@@ -92,6 +93,11 @@ class AndroidBrowse(context: Context) : Browse {
             "settings" -> Slice(settings(), null)
             "diagnostics" -> Slice(diagnosticsRows(), null)
             "profiles" -> Slice(client.profiles(), null)
+            "show" -> {
+                val page = client.firstSlice(load)
+                val show = page.items.firstOrNull()
+                Slice(page.items + Entry(if (shelf.isSaved(load.ref)) "Remove series from My List" else "Save series to My List", "", show?.image.orEmpty(), "save-show", load.ref), page.next)
+            }
             else -> client.firstSlice(load)
         }
     }
@@ -143,7 +149,7 @@ class AndroidBrowse(context: Context) : Browse {
     }
 
     override fun toggleSave(entry: Entry): Boolean {
-        val saved = shelf.toggle(entry.copy(action = "play"))
+        val saved = shelf.toggle(entry)
         persist()
         return saved
     }
@@ -151,6 +157,10 @@ class AndroidBrowse(context: Context) : Browse {
     override fun isSaved(ref: String): Boolean = shelf.isSaved(ref)
     override fun progressOf(ref: String): Long = shelf.position(ref)
     override fun diagnostics(): String = client.diagnostics()
+    override fun playbackEvent(stage: String, outcome: String) {
+        client.playbackEvent(stage, outcome)
+        android.util.Log.i("SmoothParamount", "$stage $outcome")
+    }
 
     override fun noteProgress(contentId: String, title: String, image: String, positionMs: Long, finished: Boolean, live: Boolean) {
         shelf.note(Entry(title, "", image, "play", contentId, if (live) "live" else ""), positionMs, finished)

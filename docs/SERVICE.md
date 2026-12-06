@@ -124,3 +124,7 @@ Poster and thumbnail URLs are either an `https` thumbnail from the title or `htt
 ## What is not in this client
 
 Account creation, password recovery, billing, profile creation, and downloads stay on Paramount+’s own pages. MVPD (TV-provider) login is not implemented. There is no offline download and no purchase flow.
+
+## ONN device provisioning and progress (0.4.4)
+
+Media3's provisioning request is handled independently from content licenses. The device CDM supplies its provisioning URL; that request gets an empty authorization token and normal HTTPS validation. Content-license traffic remains scoped to the returned license origin. This fixes the ONN's provisioning request being rejected as a changed license origin. Progress beacons snapshot the active profile and run on a serialized background worker, including the final mark; they never perform network I/O on the player thread.

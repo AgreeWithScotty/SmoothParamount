@@ -1,0 +1,30 @@
+{
+  "checked_date": "2026-12-06",
+  "version": "0.4.4-onn-tv-private",
+  "version_code": 8,
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "apk_sha256": "6374a1f5315574c10540408f9cb50fc7636dec3e9f9538f20d489b60044004cd",
+  "signature_sha256": "a3e97e6e82c6bd02001e76c7870621deae54618f5a504cb5ee44e085ee969bf8",
+  "signature": "original local private-preview key",
+  "device": {
+    "model": "onn. 4K Plus Streaming",
+    "android": 14,
+    "api": 34
+  },
+  "installed": true,
+  "unit_tests": {
+    "tests": 22,
+    "failures": 0
+  },
+  "lint_release": "passed",
+  "onn_instrumentation": {
+    "tests": 5,
+    "failures": 0,
+    "status": "passed on physical ONN"
+  },
+  "real_widevine_provisioning": "passed; native CDM session opened without security-level changes",
+  "authenticated_login_verified": false,
+  "protected_playback_verified": false,
+  "limits": "Fresh account activation and licensed first-frame/advancing playback still pending.",
+  "publication_authorized": false
+}

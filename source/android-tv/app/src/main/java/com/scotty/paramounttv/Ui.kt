@@ -101,10 +101,6 @@ fun TvApp(browse: Browse) {
     val scope = rememberCoroutineScope()
     val model = remember { AppModel(browse, scope).also { it.prime() } }
     LaunchedEffect(Unit) { model.start() }
-    DisposableEffect(model) {
-        MainActivity.onRemoteBack = { model.back() }
-        onDispose { MainActivity.onRemoteBack = null }
-    }
     BackHandler { model.back() }
     val rootFocus = remember { FocusRequester() }
     LaunchedEffect(model.gate, model.player, model.keyboard, model.pane, model.listIndex) {
@@ -120,8 +116,7 @@ fun TvApp(browse: Browse) {
                     else {
                         val code = event.nativeKeyEvent.keyCode
                         if (code == android.view.KeyEvent.KEYCODE_BACK) {
-                            model.back()
-                            true
+                            false // Let the Activity's BackHandler handle one complete press.
                         } else model.onKey(event.key, event.nativeKeyEvent.repeatCount)
                     }
                 },
@@ -256,6 +251,27 @@ private fun Magazine(model: AppModel) {
             if (showSpread && logo != null) Still(logo, Modifier.height(64.dp).padding(bottom = 8.dp), ContentScale.Fit)
             Spread(model, Modifier.weight(1f))
             LaunchedEffect(model.rows) { prefetch(model.rows) }
+        }
+        if (model.pane == Pane.Inspector) Details(model)
+    }
+}
+
+@Composable
+private fun Details(model: AppModel) {
+    val entry = model.selected() ?: return
+    Box(Modifier.fillMaxSize().background(Ink).testTag("screen-details")) {
+        val image = entry.backdrop.ifBlank { entry.image }
+        if (image.isNotEmpty()) Still(image, Modifier.fillMaxSize(), ContentScale.Fit)
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Ink, Color(0xE60E0E10), Color(0x990E0E10)))))
+        Column(Modifier.padding(48.dp, 32.dp).fillMaxWidth(0.75f)) {
+            Type(entry.title, mast)
+            Type(entry.detail, meta, Modifier.padding(top = 12.dp, bottom = 24.dp))
+            model.actionsFor(entry).forEachIndexed { index, action ->
+                val selected = model.inspector == index
+                CoverTile(action, "", selected, Modifier.padding(bottom = 10.dp).testTag(if (selected) "selected-row" else "detail-$index"))
+            }
+            Type("Back to return", meta.copy(color = Muted), Modifier.padding(top = 12.dp))
+            if (model.status.isNotEmpty()) Type(model.status, meta, Modifier.padding(top = 8.dp))
         }
     }
 }

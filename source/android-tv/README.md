@@ -1,51 +1,19 @@
 # Smooth Paramount — Android TV
 
-Version **0.4.3-magazine-tv-private** is the US Paramount+ account client in Kotlin and Jetpack Compose for TV, with Media3/Widevine playback. Screens, focus, and the onn remote are specified in `/docs/SPEC.md`. The service routes are in `/docs/SERVICE.md`. The APK has no WebView. Watch actions stay in the Media3 player.
+Version **0.4.4-onn-tv-private** is the US Paramount+ client in Kotlin and Jetpack Compose for TV. It uses native Media3 playback and the ONN D-pad. No WebView, browser playback, or official-app handoff is used.
 
-## Install
+Install the APK in [packages/android-tv/0.4.4](../../packages/android-tv/0.4.4/). The application ID remains `com.agreewithscotty.smoothparamount`. This build uses the original local private-preview signing key. The Cursor-built 0.4.2/0.4.3 debug certificate differs; those installations need a fresh install and sign-in. Later builds using the private-preview key can update this build in place.
 
-Install `../../packages/android-tv/0.4.3/SmoothParamount-0.4.3-magazine-tv-private.apk` on Android TV / Google TV, Android 8 or later. App label: **Smooth Paramount**. Repository application ID: `com.agreewithscotty.smoothparamount`. The historical browsing prototype used a different ID. The 0.4.3 test APK is signed with the debug keystore when the private preview key is not on the build machine, so it will not replace an install signed with the 0.3.0 private key.
+Activation-code and email sign-in call Paramount+ directly. Account status must return an authenticated profile before login is accepted. The activation code is shown only on the TV; use paramountplus.com/androidtv on your own device. Passwords and activation codes are never saved. Cookies, the local per-profile saved list and viewing history use Android Keystore AES-GCM storage.
 
-Use your own subscription. Enter credentials only in the TV app, or use the app’s real activation code at `paramountplus.com/androidtv`. Never post passwords or codes in chat/reports.
+Home, TV, movie genres, series, seasons, episodes, collections, live listings, sports and search use provider responses. Movies and episodes open a native details panel with Play, Resume where available, and Save/Remove. Series pages include a save action. My List and local viewing marks are device-local, not a claim of cloud watchlist sync.
 
-## Implemented
+Widevine device provisioning uses the CDM-returned provisioning endpoint without account or media tokens. Content license requests remain restricted to the provider-returned license origin. No keys are extracted and no DRM/security-level setting is changed. Playback controls hide after inactivity, support audio/subtitle selection including subtitles off, pause when leaving the app, record progress periodically and offer retry after playback failure.
 
-- Native TV activation-code creation, bounded polling, expiry and cancellation; native email/password sign-in as an explicit alternative.
-- Authenticated account-status verification, provider account profiles and profile switching. Anonymous configuration or code creation does not establish account login.
-- Android Keystore AES-GCM session storage, fresh account verification on restoration, rotating cookies and explicit sign-out. Passwords are not saved.
-- Actual Home collections, show groups, movies/search, provider season/episode sections, movie pagination and regional live listings. Unknown response structures fail explicitly.
-- Selected-content playback-session requests and native Media3 HLS/DASH/Widevine. Manifest, license and session values must come from that response; there are no guessed stream URLs, source/title substitutions, key extraction or security-level changes.
-- Actual track controls, pause/seek, license acceptance, first-frame and playing/advancement diagnostics. A prepared player is not proof of successful playback.
-- Resume reads the selected programme’s actual service position. Local history records only real player advancement; progress synchronization has a separately reported outcome.
-- Encrypted local My List scoped to authenticated profiles. Paramount+ My List synchronization is not claimed.
-- Complete native report viewer, clipboard copy and document export. Redacted request routes/status/redirects/timings, parser structure, safe server errors and exception locations are recorded.
+Build and device evidence is in [validation.json](../../packages/android-tv/0.4.4/validation.json). Fake-catalog remote tests are UI evidence; the real provisioning check establishes only that the ONN can provision its CDM and open a session. Authenticated account status, accepted license, first frame and advancing playback are separate checks.
 
-Recovery, billing, subscription/device administration and profile creation remain on official provider pages. The app does not invent undocumented account-management operations. Downloads and transactional checkout are not implemented.
+Diagnostics are available under Settings. Logs contain stage names, outcomes and HTTP status, not account values or media URLs. Account creation/recovery, billing, profile creation, device management, downloads and purchases are not implemented natively. No unsupported service operations are invented.
 
-## Verification limitation
+Use the checked Gradle wrapper with SDK 37.2, Build Tools 37.0.0 and JAVA_HOME/ANDROID_HOME set. Run `gradlew.bat assembleRelease assembleDebug assembleDebugAndroidTest :catalog:test lintRelease`. Debug builds use a separate `.debug` application ID so tests do not replace the signed-in app. Release uses private-signing when present, otherwise the local Android debug key. Keep private-signing, credentials, account UI captures and toolchains out of Git.
 
-**Authenticated login and protected playback are not verified.** The activation screen reaches a real code (HTTP 200) and is canceled without saving it. Catalog lists that do not need an account were loaded from Paramount+ on an API 34 TV emulator: home rows, show groups, a full movie genre, seasons, episodes, live channels, a channel’s listings, sports, collections, and search. Compose UI tests drive the D-pad through every screen with a fake catalog. Do not treat that fake catalog, or a prepared player, as account or playback proof.
-
-The 0.1.0 and 0.2.0 reports are historical; the current native-only UI has separate signed APK/upgrade/remote verification. See `design/SCREEN_COVERAGE.md` for remaining coverage. Only an actual authenticated account response and granted DRM/decoded-frame/playing evidence can establish service success.
-
-## Security and diagnostics
-
-The interface is implemented in native Android widgets. No web renderer, JavaScript bridge, browser app or hosted website is used. Credentials, codes, account cookies and playback URLs stay in native code. Session/bookmarks/history are encrypted. Artwork gets no account cookies. Media authorization is limited to the returned origin; license redirects to another origin fail. Normal TLS validation remains enabled.
-
-Reports omit passwords, codes, token/cookie values, query values, email and account/profile IDs. Media paths are redacted. Explicit success/cancel/failure and logging failures are recorded. Open **Help & diagnostics** before sign-in or **Settings** afterward. The emulator previously canceled document export; report viewing and clipboard copy are independent available paths. A canceled export is not a file-transfer success.
-
-## Build
-
-Gradle wrapper 9.9.3 is pinned to the maintainer SHA-256. Verified components: AGP 9.5.3, SDK 37.2, Build Tools 37.0.0, Media3 1.11.1 and AndroidX Annotation 1.11.0. The local Windows build uses verified Temurin 27.0.1.1+4, with Java 17 source/bytecode compatibility. Maintainer evidence is under `evidence/`.
-
-Set JAVA_HOME and ANDROID_HOME, accept the SDK licenses and run `gradlew.bat assembleDebug assembleRelease lintDebug lintRelease`. Without the local private signing material, release output is unsigned. The checked test APK uses the preserved private key. Preserve it privately for future in-place updates; never upload private-signing, account data, raw account UI captures or toolchains.
-
-## GitHub policy
-
-User authorized source and signed test APK uploads to `AgreeWithScotty/SmoothParamount` on **main and existing testing**, including while the repository is public. These upload rules are the only rules shared with the other Android apps. Their UI/product directives do not apply here.
-
-No release-branch updates, public GitHub Releases, Pages changes, publication dispatches, PrimeScene release or ScottyWins changes are authorized. Preserve existing repository workflows/Pages. Existing build CI is a compatibility check and does not publish the app.
-
-## Protocol provenance
-
-The newest checked provider reference is SlyGuy 0.9.21 in its maintainer-owned GitHub mirror. The primary archive directory returned 404. Exact source/hash: `evidence/provider-reference.json`. This independently written Java client uses the public request/response contract; the reference is not installed into Kodi or bundled as a dependency. See `design/NATIVE_INTEGRATION.md`.
+Source and signed test APK uploads are authorized to main and existing testing only. Preserve release, Pages and publication workflows. Service routes are documented in [SERVICE.md](../../docs/SERVICE.md); focus and screens in [SPEC.md](../../docs/SPEC.md).

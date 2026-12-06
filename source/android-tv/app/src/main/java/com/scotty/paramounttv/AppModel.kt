@@ -48,6 +48,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
     var status by mutableStateOf("")
     var query by mutableStateOf("")
     var player by mutableStateOf<Plan?>(null)
+    var playerBack: (() -> Unit)? = null
     var inspector by mutableIntStateOf(0)
     var keyboard by mutableIntStateOf(0)
     var submitTick by mutableIntStateOf(0)
@@ -111,7 +112,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
         val now = SystemClock.elapsedRealtime()
         if (now - lastBack < 40) return
         lastBack = now
-        if (player != null) { player = null; return }
+        if (player != null) { playerBack?.invoke() ?: run { player = null }; return }
         when (gate) {
             Gate.Code -> cancelCode()
             Gate.Password -> { gate = Gate.Welcome; message = "" }
@@ -172,7 +173,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
             Gate.Profiles -> if (rows.isNotEmpty()) gateIndex = (gateIndex + delta).coerceIn(0, rows.lastIndex)
             Gate.App -> when (pane) {
                 Pane.Spine -> if (delta > 0 && rows.isNotEmpty()) pane = Pane.List
-                Pane.Inspector -> pane = Pane.List
+                Pane.Inspector -> inspector = (inspector + delta).coerceIn(0, (actionsFor(selected()).size - 1).coerceAtLeast(0))
                 Pane.List -> moveList(delta)
             }
         }
@@ -273,7 +274,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
     private fun open(entry: Entry?) {
         if (entry == null) return
         when (entry.action) {
-            "play" -> play(entry.ref, entry.extra == "live", entry.title, resume = entry.extra != "live" && browse.progressOf(entry.ref) > 30_000)
+            "play" -> { inspector = 0; pane = Pane.Inspector }
             "guide" -> push(Load("guide", entry.ref), entry.title + " guide")
             "show" -> push(Load("show", entry.ref), entry.title)
             "group" -> push(Load("group", entry.ref), entry.title)
@@ -290,6 +291,10 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
             "retry" -> reload()
             "submit-search" -> submitSearch()
             "profile" -> switch(entry.ref)
+            "save-show" -> {
+                browse.toggleSave(entry.copy(title = pageTitle, action = "show", extra = ""))
+                reload()
+            }
             else -> Unit
         }
     }
@@ -303,11 +308,8 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
             "Resume" -> play(playId(entry), false, entry.title, resume = true)
             "Save", "Remove" -> {
                 val target = if (entry.action == "guide") entry.copy(action = "play", ref = entry.extra, extra = "live", title = entry.title)
-                else if (entry.action == "show") entry.copy(action = "play")
                 else entry
-                browse.toggleSave(target)
-                inspector = inspector
-                rows = rows.toList()
+                status = if (browse.toggleSave(target)) "Saved to My List" else "Removed from My List"
             }
         }
     }
@@ -316,6 +318,12 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
         val entry = selected() ?: return
         if (entry.action == "play") play(entry.ref, entry.extra == "live", entry.title, resume && entry.extra != "live")
         else if (entry.action == "guide" && entry.extra.isNotEmpty()) play(entry.extra, true, entry.title, false)
+    }
+
+    fun retryPlayback() {
+        val previous = player ?: return
+        player = null
+        play(previous.contentId, previous.live, previous.title, resume = !previous.live)
     }
 
     private fun play(contentId: String, live: Boolean, title: String, resume: Boolean) {
@@ -505,7 +513,10 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
     }
 
     private suspend fun afterLogin() {
-        poll?.cancel()
+        // The activation coroutine calls this itself. Canceling it here aborts
+        // the suspended profile load before the picker can open.
+        poll = null
+        code = ""
         if (browse.needsProfilePick()) showProfiles() else enter(Section.Home)
     }
 

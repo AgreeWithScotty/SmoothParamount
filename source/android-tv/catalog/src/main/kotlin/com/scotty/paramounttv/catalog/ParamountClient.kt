@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit
  * US Paramount+ apps-api. Playback uses only the session-token manifest and license
  * the service returns for the selected content id. No alternate CDN is constructed.
  */
-class ParamountClient(private val userAgent: String) {
+class ParamountClient(private val userAgent: String, private val enqueueProgress: (() -> Unit) -> Unit = { progressExecutor.execute(it) }) {
     private val cookies = CookieManager(null, CookiePolicy.ACCEPT_ORIGINAL_SERVER)
     private val log = ArrayList<String>()
     private val liveFallbacks = HashMap<String, String>()
@@ -439,12 +439,18 @@ class ParamountClient(private val userAgent: String) {
             "sessionid" to "",
             "platform" to "",
         )
-        try {
-            exchange("https://sparrow.paramountplus.com/streamer/v1.0/ingest/beacon.json", query, "GET", null, "progress_sync", false, false)
-        } catch (error: ApiException) {
-            note("progress_sync", error.code, error.http)
+        // Media3 callbacks run on the main thread. Snapshot the profile above, then
+        // serialize beacons off that thread, including the final mark on Close.
+        enqueueProgress {
+            try {
+                exchange("https://sparrow.paramountplus.com/streamer/v1.0/ingest/beacon.json", query, "GET", null, "progress_sync", false, false)
+            } catch (error: Exception) {
+                note("progress_sync", (error as? ApiException)?.code ?: error.javaClass.simpleName, (error as? ApiException)?.http ?: 0)
+            }
         }
     }
+
+    fun playbackEvent(stage: String, outcome: String) { note(stage, outcome, 0) }
 
     private fun movies(genre: String): List<Entry> {
         val items = walk("movies", 40) { start -> moviePage(genre, start, 40) }
@@ -966,6 +972,7 @@ class ParamountClient(private val userAgent: String) {
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
 
     companion object {
+        private val progressExecutor = Executors.newSingleThreadExecutor { task -> Thread(task, "paramount-progress").apply { isDaemon = true } }
         private const val ROOT = "https://www.paramountplus.com"
         private const val API = "$ROOT/apps-api"
         // Public application identifier from the published protocol reference. Not an account credential.
