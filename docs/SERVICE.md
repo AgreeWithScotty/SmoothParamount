@@ -16,7 +16,7 @@ Every apps-api request sends `locale` and `at`. `at` is the public application i
 
 Prefer the TV activation code.
 
-1. `POST /apps-api/v2.0/androidtv/ott/auth/code.json` with form `deviceId`. A successful body contains `activationCode`, `deviceToken`, `retryInterval` (seconds), and `retryDuration` (seconds). The code is shown in the app and is not logged.
+1. `POST /apps-api/v2.0/androidtv/ott/auth/code.json` with form `deviceId`. A successful body contains `activationCode`, `deviceToken`, `retryInterval` (milliseconds), and `retryDuration` (milliseconds). The code is shown in the app and is not logged.
 2. The person opens `https://www.paramountplus.com/androidtv` and enters the code.
 3. `POST /apps-api/v2.0/androidtv/ott/auth/status.json` with `deviceId`, `activationCode`, and `deviceToken`. `success: false` means keep waiting. `regenerateCode: true` means the code expired. `success: true` continues to account status.
 
@@ -128,3 +128,7 @@ Account creation, password recovery, billing, profile creation, and downloads st
 ## ONN device provisioning and progress (0.4.4)
 
 Media3's provisioning request is handled independently from content licenses. The device CDM supplies its provisioning URL; that request gets an empty authorization token and normal HTTPS validation. Content-license traffic remains scoped to the returned license origin. This fixes the ONN's provisioning request being rejected as a changed license origin. Progress beacons snapshot the active profile and run on a serialized background worker, including the final mark; they never perform network I/O on the player thread.
+
+## Activation timing correction (0.4.5)
+
+The TV code response reports milliseconds, as in the published protocol reference. The previous conversion clamped a returned 5000ms interval to 30 and then multiplied by 1000, producing a 30-second wait. The client now retains milliseconds, polls at the returned interval, supports immediate Check now, and retries temporary failures until the returned expiry. Back exits from root screens rather than trapping the user.

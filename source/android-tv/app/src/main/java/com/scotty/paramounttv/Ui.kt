@@ -99,8 +99,9 @@ fun TvApp(browse: Browse) {
     val context = LocalContext.current
     artDir = context.cacheDir.resolve("stills").apply { mkdirs() }
     val scope = rememberCoroutineScope()
-    val model = remember { AppModel(browse, scope).also { it.prime() } }
+    val model = remember { AppModel(browse, scope, { (context as? android.app.Activity)?.finish() }).also { it.prime() } }
     LaunchedEffect(Unit) { model.start() }
+    DisposableEffect(model) { onDispose { browse.cancel() } }
     BackHandler { model.back() }
     val rootFocus = remember { FocusRequester() }
     LaunchedEffect(model.gate, model.player, model.keyboard, model.pane, model.listIndex) {
@@ -169,8 +170,10 @@ private fun CodeScreen(model: AppModel) {
     Column(Modifier.fillMaxSize().padding(48.dp, 28.dp), verticalArrangement = Arrangement.Center) {
         Type("SIGN IN", mast)
         Type("Open paramountplus.com/androidtv and enter this code.", meta, Modifier.padding(top = 12.dp))
-        Type(model.code.ifBlank { "Requesting a code" }, mast.copy(color = Color(0xFFFFC14D), fontSize = 64.sp), Modifier.padding(vertical = 20.dp).testTag("code-value"))
-        Type("Cancel", tileType.copy(color = Color(0xFFFFC14D)), Modifier.testTag("welcome-selected"))
+        Type(model.code.ifBlank { if (model.message.isBlank()) "Requesting a code" else "Get a new code to try again" }, mast.copy(color = Color(0xFFFFC14D), fontSize = if (model.code.isBlank()) 28.sp else 64.sp), Modifier.padding(vertical = 16.dp).testTag("code-value"))
+        listOf("Check now", "Cancel", "Get a new code").forEachIndexed { index, label ->
+            Type(label, tileType.copy(color = if (model.gateIndex == index) Color(0xFFFFC14D) else Paper), Modifier.padding(top = 8.dp).testTag(if (model.gateIndex == index) "welcome-selected" else "activation-$index"))
+        }
         if (model.message.isNotEmpty()) Type(model.message, meta.copy(color = Color(0xFFFF8A80)), Modifier.padding(top = 12.dp))
     }
 }

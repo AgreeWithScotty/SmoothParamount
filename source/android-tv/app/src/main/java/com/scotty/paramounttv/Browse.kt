@@ -42,7 +42,9 @@ interface Browse {
 }
 
 class AndroidBrowse(context: Context) : Browse {
-    private val client = ParamountClient("SmoothParamount/${BuildConfig.VERSION_NAME} (Android TV)")
+    private val client = ParamountClient("SmoothParamount/${BuildConfig.VERSION_NAME} (Android TV)", diagnosticSink = {
+        android.util.Log.i("SmoothParamount", it)
+    })
     private val store = SessionStore(context.applicationContext)
     private val shelf = Shelf()
     private val cache = CatalogCache(context.applicationContext.cacheDir)

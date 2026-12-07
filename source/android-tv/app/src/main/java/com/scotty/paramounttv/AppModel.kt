@@ -18,6 +18,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class Gate { Welcome, Code, Password, Profiles, App }
 enum class Pane { Spine, List, Inspector }
@@ -37,7 +39,7 @@ enum class Section(val label: String, val load: Load) {
 
 data class Frame(val load: Load, val title: String, val index: Int = 0, val next: Int? = null)
 
-class AppModel(val browse: Browse, private val scope: CoroutineScope) {
+class AppModel(val browse: Browse, private val scope: CoroutineScope, private val exit: () -> Unit = {}) {
     var gate by mutableStateOf(Gate.Welcome)
     var gateIndex by mutableIntStateOf(0)
     var code by mutableStateOf("")
@@ -59,6 +61,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
     private var poll: Job? = null
     private var lastBack = 0L
     private var loadingMore = false
+    private val activationChecks = Channel<Unit>(Channel.CONFLATED)
 
     val section: Section get() = Section.entries[spine]
     val listIndex: Int get() = stack.lastOrNull()?.index ?: 0
@@ -117,7 +120,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
             Gate.Code -> cancelCode()
             Gate.Password -> { gate = Gate.Welcome; message = "" }
             Gate.Profiles -> enter(Section.Home)
-            Gate.Welcome -> Unit
+            Gate.Welcome -> exit()
             Gate.App -> when (pane) {
                 Pane.Inspector -> pane = Pane.List
                 Pane.List -> if (stack.size > 1) {
@@ -125,7 +128,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
                     pane = Pane.List
                     reload()
                 } else pane = Pane.Spine
-                Pane.Spine -> Unit
+                Pane.Spine -> exit()
             }
         }
     }
@@ -168,7 +171,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
     private fun move(delta: Int) {
         when (gate) {
             Gate.Welcome -> gateIndex = (gateIndex + delta).coerceIn(0, 2)
-            Gate.Code -> gateIndex = 0
+            Gate.Code -> gateIndex = (gateIndex + delta).coerceIn(0, 2)
             Gate.Password -> gateIndex = (gateIndex + delta).coerceIn(0, 3)
             Gate.Profiles -> if (rows.isNotEmpty()) gateIndex = (gateIndex + delta).coerceIn(0, rows.lastIndex)
             Gate.App -> when (pane) {
@@ -251,7 +254,11 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
                 1 -> { gate = Gate.Password; gateIndex = 0; message = "" }
                 else -> enter(Section.Home)
             }
-            Gate.Code -> cancelCode()
+            Gate.Code -> when (gateIndex) {
+                0 -> activationChecks.trySend(Unit).let { }
+                1 -> cancelCode()
+                else -> startCode()
+            }
             Gate.Password -> when (gateIndex) {
                 2 -> submitTick += 1
                 3 -> { gate = Gate.Welcome; message = "" }
@@ -482,6 +489,10 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
 
     private fun startCode() {
         poll?.cancel()
+        job?.cancel()
+        moreJob?.cancel()
+        browse.cancel()
+        while (activationChecks.tryReceive().isSuccess) { }
         gate = Gate.Code
         code = ""
         message = ""
@@ -492,13 +503,22 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope) {
                 code = started.code
                 val deadline = SystemClock.elapsedRealtime() + started.ttlMs
                 while (true) {
-                    delay(started.intervalMs)
+                    withTimeoutOrNull(started.intervalMs) { activationChecks.receive() }
                     if (SystemClock.elapsedRealtime() > deadline) throw ApiException("activation", "ACTIVATION_CODE_EXPIRED", 0)
-                    if (browse.poll()) { afterLogin(); return@launch }
+                    try {
+                        if (browse.poll()) { afterLogin(); return@launch }
+                        message = "Waiting for confirmation. Choose Check now after activating."
+                    } catch (error: CancellationException) { throw error }
+                    catch (error: Exception) {
+                        if ((error as? ApiException)?.code == "ACTIVATION_CODE_EXPIRED") throw error
+                        message = "Could not confirm yet. Retrying; you can also choose Check now."
+                        browse.playbackEvent("activation_retry", (error as? ApiException)?.code ?: error.javaClass.simpleName)
+                    }
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                code = ""
                 message = (error as? ApiException)?.code ?: "SIGN_IN_FAILED"
             }
         }

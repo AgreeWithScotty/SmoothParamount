@@ -10,8 +10,8 @@ android {
         applicationId 'com.agreewithscotty.smoothparamount'
         minSdk 26
         targetSdk 37
-        versionCode 8
-        versionName '0.4.4-onn-tv-private'
+        versionCode 9
+        versionName '0.4.5-onn-tv-private'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     buildFeatures { buildConfig true; compose true }

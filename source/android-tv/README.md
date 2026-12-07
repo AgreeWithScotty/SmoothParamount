@@ -1,8 +1,8 @@
 # Smooth Paramount — Android TV
 
-Version **0.4.4-onn-tv-private** is the US Paramount+ client in Kotlin and Jetpack Compose for TV. It uses native Media3 playback and the ONN D-pad. No WebView, browser playback, or official-app handoff is used.
+Version **0.4.5-onn-tv-private** is the US Paramount+ client in Kotlin and Jetpack Compose for TV. It uses native Media3 playback and the ONN D-pad. No WebView, browser playback, or official-app handoff is used.
 
-Install the APK in [packages/android-tv/0.4.4](../../packages/android-tv/0.4.4/). The application ID remains `com.agreewithscotty.smoothparamount`. This build uses the original local private-preview signing key. The Cursor-built 0.4.2/0.4.3 debug certificate differs; those installations need a fresh install and sign-in. Later builds using the private-preview key can update this build in place.
+Install the APK in [packages/android-tv/0.4.5](../../packages/android-tv/0.4.5/). The application ID remains `com.agreewithscotty.smoothparamount`. This build uses the original local private-preview signing key. The Cursor-built 0.4.2/0.4.3 debug certificate differs; those installations need a fresh install and sign-in. Later builds using the private-preview key can update this build in place.
 
 Activation-code and email sign-in call Paramount+ directly. Account status must return an authenticated profile before login is accepted. The activation code is shown only on the TV; use paramountplus.com/androidtv on your own device. Passwords and activation codes are never saved. Cookies, the local per-profile saved list and viewing history use Android Keystore AES-GCM storage.
 
@@ -10,7 +10,7 @@ Home, TV, movie genres, series, seasons, episodes, collections, live listings, s
 
 Widevine device provisioning uses the CDM-returned provisioning endpoint without account or media tokens. Content license requests remain restricted to the provider-returned license origin. No keys are extracted and no DRM/security-level setting is changed. Playback controls hide after inactivity, support audio/subtitle selection including subtitles off, pause when leaving the app, record progress periodically and offer retry after playback failure.
 
-Build and device evidence is in [validation.json](../../packages/android-tv/0.4.4/validation.json). Fake-catalog remote tests are UI evidence; the real provisioning check establishes only that the ONN can provision its CDM and open a session. Authenticated account status, accepted license, first frame and advancing playback are separate checks.
+Build and device evidence is in [validation.json](../../packages/android-tv/0.4.5/validation.json). Fake-catalog remote tests are UI evidence; the real provisioning check establishes only that the ONN can provision its CDM and open a session. Authenticated account status, accepted license, first frame and advancing playback are separate checks.
 
 Diagnostics are available under Settings. Logs contain stage names, outcomes and HTTP status, not account values or media URLs. Account creation/recovery, billing, profile creation, device management, downloads and purchases are not implemented natively. No unsupported service operations are invented.
 

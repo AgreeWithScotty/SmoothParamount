@@ -7,6 +7,14 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val safeId = Regex("[A-Za-z0-9_.:-]{1,220}")
+
+/** Both timing fields in the TV activation response are milliseconds. */
+fun activationStart(body: JSONObject): CodeStart {
+    val code = body.optString("activationCode")
+    if (code.isBlank() || body.optString("deviceToken").isBlank()) throw ApiException("activation_code", "CODE_NOT_RETURNED", 0)
+    return CodeStart(code, body.optLong("retryInterval", 5000).coerceIn(1000, 30_000),
+        body.optLong("retryDuration", 600_000).coerceIn(60_000, 900_000))
+}
 private val sportsWord = Regex("\\bsports?\\b")
 private val sportsNames = listOf(
     "nfl", "ufc", "uefa", "boxing", "soccer", "golazo", "nba", "wnba", "nhl",

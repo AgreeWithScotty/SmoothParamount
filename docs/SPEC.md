@@ -1,6 +1,6 @@
-# Smooth Paramount 0.4.4
+# Smooth Paramount 0.4.5
 
-Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.4.4-onn-tv-private` (versionCode 8).
+Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.4.5-onn-tv-private` (versionCode 9).
 
 ## Design
 
@@ -31,7 +31,7 @@ Sports              -> the same open rules as the row’s kind
 Search field        -> results
 Settings            -> Sign in, Diagnostics, or Profiles
 Play / Watch live   -> Player
-Back                -> outward, never out of the app from the masthead or Welcome
+Back                -> outward; exit from the masthead or Welcome
 ```
 
 Multiple profiles are offered after a real sign-in when the account returns more than one. Back from the picker keeps the profile Paramount+ already marked active and opens Home. Choosing a row calls the switch endpoint and then opens Home.
@@ -78,7 +78,7 @@ Channel Up and Channel Down on Live and on a guide move one title in list order,
 
 A held D-pad arrives as repeats. Once `repeatCount` is 4 or more, each repeat jumps 6 tiles in reading order (one full spread) and stops at the ends. The spread scrolls so the focused tile stays on screen.
 
-OK on the masthead enters the spread. OK on a tile opens or plays it. Back pops a nested spread, then returns to the masthead, and on the masthead or Welcome it stays in the app. Each section remembers its stack and index. The search field and the email and password fields take OK as “show the keyboard”.
+OK on the masthead enters the spread. OK on a tile opens or plays it. Back pops a nested spread, then returns to the masthead, and on the masthead or Welcome it exits the app. Each section remembers its stack and index. The search field and the email and password fields take OK as “show the keyboard”.
 
 The player takes over the screen. Its own list is Play or pause, Back 10 seconds, Forward 10 seconds, Subtitles and audio, Close. Up and down stay inside that list. Subtitles and audio opens the tracks Media3 reported; OK selects one; Back closes the track list and stays in the player. Back from the transport closes the player and restores the list selection underneath.
 
@@ -91,7 +91,7 @@ onn 4K (Google TV) keys this app handles:
 | `DPAD_UP` / `DPAD_DOWN` | On the masthead, Down enters the spread and Up stays. In the spread, move to the geometric neighbor. Repeats of 4 or more jump 6 tiles. |
 | `DPAD_LEFT` / `DPAD_RIGHT` | On the masthead, the previous or next section. In the spread, the geometric neighbor. No wrap. |
 | `DPAD_CENTER`, `ENTER`, `NUMPAD_ENTER` | Activate the focused item. |
-| `BACK` | Player track list, then player, then inspector, then the parent list, then the spine. On Welcome and on the spine, Back stays in the app. On the code or password screen, Back cancels and returns to Welcome. A second Back within 40ms is ignored so one press delivered twice cannot pop two screens. |
+| `BACK` | Player track list, then player, then inspector, then the parent list, then the spine. On Welcome and on the spine, Back exits the app. On the code or password screen, Back cancels and returns to Welcome. A second Back within 40ms is ignored so one press delivered twice cannot pop two screens. |
 | `MEDIA_PLAY_PAUSE`, `MEDIA_PLAY` | In the player, toggle play. On a playable row, start playback (resume when a position exists and the row is not live). |
 | `MEDIA_PAUSE` | Pause. |
 | `MEDIA_FAST_FORWARD` / `MEDIA_REWIND` | Seek 10 seconds. A repeat seeks 30 seconds. Ignored for live. |
@@ -106,3 +106,7 @@ Welcome’s first focus is Activation code, then Email and password, then Browse
 ## ONN 0.4.4 corrections
 
 OK on a movie or episode opens its native title panel. Up/Down selects Play, Resume when a mark exists, or Save/Remove; OK performs it and Back returns to the selected tile. A series has a Save series/Remove series action and a saved series reopens its seasons. Player controls hide after five seconds, and a D-pad press shows them again. Audio/subtitle Back closes the track picker first. Media Play plays rather than toggles; Media Pause pauses. Leaving the app pauses playback. Errors offer Try again to obtain a fresh playback plan.
+
+## Activation 0.4.5
+
+The service timing fields are milliseconds. Automatic polling follows the returned interval. Check now triggers an immediate serialized status request. Cancel and Back stop polling. Get a new code replaces the challenge; an expired code is cleared. Temporary request failures leave the retry loop active and show a status message.

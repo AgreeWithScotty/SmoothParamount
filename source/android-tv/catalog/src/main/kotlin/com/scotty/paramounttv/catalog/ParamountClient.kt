@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit
  * US Paramount+ apps-api. Playback uses only the session-token manifest and license
  * the service returns for the selected content id. No alternate CDN is constructed.
  */
-class ParamountClient(private val userAgent: String, private val enqueueProgress: (() -> Unit) -> Unit = { progressExecutor.execute(it) }) {
+class ParamountClient(private val userAgent: String, private val enqueueProgress: (() -> Unit) -> Unit = { progressExecutor.execute(it) }, private val diagnosticSink: (String) -> Unit = {}) {
     private val cookies = CookieManager(null, CookiePolicy.ACCEPT_ORIGINAL_SERVER)
     private val log = ArrayList<String>()
     private val liveFallbacks = HashMap<String, String>()
@@ -93,12 +93,10 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
         clearAccount()
         bootstrap()
         val body = post("/v2.0/androidtv/ott/auth/code.json", mapOf("deviceId" to deviceId), "activation_code")
-        val code = body.text("activationCode")
-        if (code.isEmpty() || body.text("deviceToken").isEmpty()) throw ApiException("activation_code", "CODE_NOT_RETURNED", 0)
+        val started = activationStart(body)
         challenge = body
-        val interval = body.optLong("retryInterval", 5).coerceIn(2, 30) * 1000
-        val ttl = body.optLong("retryDuration", 600).coerceIn(60, 900) * 1000
-        return CodeStart(code, interval, ttl)
+        note("activation_timing", "interval_ms=${started.intervalMs} ttl_ms=${started.ttlMs}", 200)
+        return started
     }
 
     fun pollCode(): Boolean {
@@ -114,7 +112,8 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
             tolerate = true,
         )
         if (result.optBoolean("regenerateCode")) throw ApiException("activation_status", "ACTIVATION_CODE_EXPIRED", 0)
-        if (!result.optBoolean("success")) return false
+        if (!result.optBoolean("success")) { note("activation_status", "waiting", 200); return false }
+        note("activation_status", "activated", 200)
         verify()
         return true
     }
@@ -134,6 +133,7 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
         val body = get("/v3.0/androidtv/login/status.json", emptyMap(), "account_status")
         val active = body.optJSONObject("activeProfile")
         if (active == null || active.text("id").isEmpty() || body.optJSONArray("accountProfiles") == null) {
+            note("account_status", "not_authenticated", 200)
             account = null
             throw ApiException("account_status", "AUTHENTICATED_ACCOUNT_NOT_RETURNED", 0)
         }
@@ -963,10 +963,11 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
     }
 
     private fun note(stage: String, outcome: String, http: Int) {
+        val line = "$stage $outcome http=$http"
         synchronized(log) {
-            log.add("$stage $outcome http=$http")
-            if (log.size > 40) log.removeAt(0)
+            log.add(line)
         }
+        runCatching { diagnosticSink(line) }
     }
 
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")

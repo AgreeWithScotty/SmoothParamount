@@ -1,0 +1,30 @@
+{
+  "checked_date": "2026-12-06",
+  "version": "0.4.5-onn-tv-private",
+  "version_code": 9,
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "apk_sha256": "08820721824df1edabf1d3fb00f285af96489da77c5b804fa6164f463e504a6f",
+  "signature_sha256": "a3e97e6e82c6bd02001e76c7870621deae54618f5a504cb5ee44e085ee969bf8",
+  "device": {
+    "model": "onn. 4K Plus Streaming",
+    "android": 14,
+    "api": 34
+  },
+  "installed_in_place_over": "0.4.4",
+  "unit_tests": {
+    "tests": 24,
+    "failures": 0
+  },
+  "lint_release": "passed",
+  "onn_instrumentation": {
+    "tests": 7,
+    "failures": 0,
+    "status": "passed on physical ONN"
+  },
+  "physical_back_exit": "passed: Welcome exits; activation cancels then next Back exits",
+  "activation_timing": "milliseconds retained; regression checks 5000ms interval and 180000ms expiry",
+  "authenticated_login_verified": false,
+  "protected_playback_verified": false,
+  "publication_authorized": false,
+  "release_back_exit": "verified with ADB KEYCODE_BACK: launcher foregrounded"
+}
