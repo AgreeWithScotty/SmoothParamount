@@ -2,7 +2,7 @@
 
 ## Current development build
 
-Version **0.4.5-onn-tv-private** is a Kotlin Jetpack Compose for TV client: magazine spreads of Paramount+ artwork, D-pad focus, activation-code sign-in, and Media3/Widevine playback through Paramount+’s own session token. Catalog lists that do not need an account were read from the live service. **Completed account login and protected playback remain unverified.** The service contract is in [docs/SERVICE.md](docs/SERVICE.md) and the screens are in [docs/SPEC.md](docs/SPEC.md).
+Version **0.4.5-onn-tv-private** is a Kotlin Jetpack Compose for TV client: magazine spreads of Paramount+ artwork, D-pad focus, activation-code sign-in, and Media3/Widevine playback through Paramount+’s own session token. Catalog lists that do not need an account were read from the live service. **Account activation, account restoration, and protected movie playback were verified on the physical ONN 4K Plus (Android 14), including accepted Widevine keys, first frame, advancing position, progress sync and resume.** The service contract is in [docs/SERVICE.md](docs/SERVICE.md) and the screens are in [docs/SPEC.md](docs/SPEC.md).
 
 - [Android TV source and verification limits](source/android-tv/README.md)
 - [Signed test APK](packages/android-tv/0.4.5/SmoothParamount-0.4.5-onn-tv-private.apk)

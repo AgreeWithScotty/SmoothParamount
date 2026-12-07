@@ -132,3 +132,7 @@ Media3's provisioning request is handled independently from content licenses. Th
 ## Activation timing correction (0.4.5)
 
 The TV code response reports milliseconds, as in the published protocol reference. The previous conversion clamped a returned 5000ms interval to 30 and then multiplied by 1000, producing a 30-second wait. The client now retains milliseconds, polls at the returned interval, supports immediate Check now, and retries temporary failures until the returned expiry. Back exits from root screens rather than trapping the user.
+
+## Real account/device check — December 6, 2026
+
+On the physical onn. 4K Plus Streaming (Android 14), activation polling returned activated and account status returned an authenticated profile. After process restart, stored cookies were accepted by fresh account status. One Mile: Chapter Two produced a provider playback plan, accepted Widevine keys, first frame and advancing playback. Progress sync and the resume-position route returned HTTP 200; resumed playback received keys and rendered a frame. These results establish this account/device/title path, not every service feature. No account identifiers, credentials or media URLs are in the report.

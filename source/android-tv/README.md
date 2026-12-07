@@ -17,3 +17,7 @@ Diagnostics are available under Settings. Logs contain stage names, outcomes and
 Use the checked Gradle wrapper with SDK 37.2, Build Tools 37.0.0 and JAVA_HOME/ANDROID_HOME set. Run `gradlew.bat assembleRelease assembleDebug assembleDebugAndroidTest :catalog:test lintRelease`. Debug builds use a separate `.debug` application ID so tests do not replace the signed-in app. Release uses private-signing when present, otherwise the local Android debug key. Keep private-signing, credentials, account UI captures and toolchains out of Git.
 
 Source and signed test APK uploads are authorized to main and existing testing only. Preserve release, Pages and publication workflows. Service routes are documented in [SERVICE.md](../../docs/SERVICE.md); focus and screens in [SPEC.md](../../docs/SPEC.md).
+
+## Physical ONN verification — December 6, 2026
+
+Real TV activation returned activated and authenticated account status. A fresh process restored that account. One Mile: Chapter Two returned a playback session; Widevine keys loaded, a first frame rendered, and the position advanced from 13.396 to 39.887 seconds. Progress sync returned HTTP 200. Pause/play, actual audio/subtitle tracks, closing only the track panel with Back, saved In Progress and resumed licensed playback were checked. Back also exited the installed release to the launcher. This evidence covers the named movie and this device/account; see the package validation report for the exact scope.

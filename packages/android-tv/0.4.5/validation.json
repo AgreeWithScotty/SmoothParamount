@@ -23,8 +23,51 @@
   },
   "physical_back_exit": "passed: Welcome exits; activation cancels then next Back exits",
   "activation_timing": "milliseconds retained; regression checks 5000ms interval and 180000ms expiry",
-  "authenticated_login_verified": false,
-  "protected_playback_verified": false,
+  "authenticated_login_verified": true,
+  "protected_playback_verified": true,
   "publication_authorized": false,
-  "release_back_exit": "verified with ADB KEYCODE_BACK: launcher foregrounded"
+  "release_back_exit": "verified with ADB KEYCODE_BACK: launcher foregrounded",
+  "account_evidence": {
+    "activation_status_http": 200,
+    "activation_outcome": "activated",
+    "account_status_http": 200,
+    "authenticated_profile_verified": true,
+    "fresh_process_restore_verified": true,
+    "polling_interval_observed_ms": 5000,
+    "check_now_verified": true
+  },
+  "playback_evidence": {
+    "title": "One Mile: Chapter Two",
+    "playback_session_http": 200,
+    "widevine_keys_loaded": true,
+    "first_frame_rendered": true,
+    "is_playing": true,
+    "observed_positions_ms": [
+      13396,
+      39887
+    ],
+    "progress_sync_http": 200,
+    "pause_and_play_verified": true,
+    "returned_audio_and_subtitle_tracks": true,
+    "back_closes_tracks_before_player": true,
+    "saved_resume_after_process_restart": true,
+    "resume_position_http": 200,
+    "resumed_license_and_first_frame": true,
+    "resumed_positions_ms": [
+      76315,
+      91449
+    ]
+  },
+  "tested_source_commit": "ce90c8874fc6480d419b695ef5a04f4affd4aefe",
+  "github_ci": [
+    {
+      "url": "https://github.com/AgreeWithScotty/SmoothParamount/actions/runs/47721776404",
+      "conclusion": "success"
+    },
+    {
+      "url": "https://github.com/AgreeWithScotty/SmoothParamount/actions/runs/47721776376",
+      "conclusion": "success"
+    }
+  ],
+  "scope": "Real activation, account restoration and the named on-demand movie were verified on this ONN/account. This does not establish every title, live channel, account-management feature or subscription combination."
 }

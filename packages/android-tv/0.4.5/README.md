@@ -5,3 +5,5 @@ Fixes provider activation timings being treated as seconds instead of millisecon
 Back cancels activation or a nested panel, then exits from Welcome or the top-level navigation. Physical ONN remote-key tests exercise cancellation and actual Activity destruction; they do not merely call the model's Back method.
 
 Signed with the same private-preview key as 0.4.4, so it updates in place without clearing app data. See validation.json for device, account and playback evidence. Provider timing tests and fake account tests do not establish successful real account activation.
+
+Real account activation and protected playback are now verified on the ONN: authenticated account response, restored account after process restart, Widevine keys loaded, first frame, advancing playback, HTTP 200 progress sync, pause/play, track-panel Back and saved resume. The exact evidence and scope are in validation.json.
