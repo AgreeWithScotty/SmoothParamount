@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
 
-enum class Gate { Welcome, Code, Password, Profiles, App }
+enum class Gate { Welcome, Code, Password, Pin, Profiles, App }
 enum class Pane { Spine, List, Inspector }
 
 enum class Section(val label: String, val load: Load) {
@@ -35,6 +35,7 @@ enum class Section(val label: String, val load: Load) {
     Progress("In Progress", Load("progress")),
     Search("Search", Load("search")),
     Settings("Settings", Load("settings")),
+    Account("Account", Load("account")),
 }
 
 data class Frame(val load: Load, val title: String, val index: Int = 0, val next: Int? = null)
@@ -54,6 +55,17 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     var inspector by mutableIntStateOf(0)
     var keyboard by mutableIntStateOf(0)
     var submitTick by mutableIntStateOf(0)
+    var pinSubmitTick by mutableIntStateOf(0)
+    private var pinProfile = ""
+    var reportAction by mutableStateOf("")
+    var exitNotice by mutableStateOf("")
+    private var exitArmedAt = 0L
+    private var okHeld: Job? = null
+    private var longOk = false
+    private var okPressEligible = false
+    private val resumePoints = androidx.compose.runtime.mutableStateMapOf<String, Long>()
+    private val resumeFailures = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+    private val resumeChecking = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
     private val stack = SnapshotStateList<Frame>()
     private val memory = HashMap<Section, List<Frame>>()
     private var job: Job? = null
@@ -61,6 +73,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     private var poll: Job? = null
     private var lastBack = 0L
     private var loadingMore = false
+    private var playbackJob: Job? = null
     private val activationChecks = Channel<Unit>(Channel.CONFLATED)
 
     val section: Section get() = Section.entries[spine]
@@ -90,7 +103,46 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
                 return@launch
             }
             if (stack.isEmpty()) enter(Section.Home) else reload()
+            scope.launch { browse.preload() }
         }
+    }
+
+    /** Complete presses, not key repeats, count toward exit or a held-OK action. */
+    fun remoteKey(event: android.view.KeyEvent, key: Key): Boolean {
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) back()
+            return true
+        }
+        val ok = event.keyCode in listOf(android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER)
+        if (ok && player == null) {
+            if (BuildConfig.DEBUG) android.util.Log.i("SmoothKeys", "ok action=${event.action} repeat=${event.repeatCount} elapsed=${event.eventTime - event.downTime} gate=$gate pane=$pane kind=${selected()?.action} held=$longOk")
+            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                longOk = false
+                okPressEligible = gate == Gate.App && pane == Pane.List && selected()?.action in listOf("play", "show")
+                okHeld?.cancel()
+                if (okPressEligible) {
+                    okHeld = scope.launch { delay(500); longOk = true; openDetails() }
+                }
+            } else if (event.action == android.view.KeyEvent.ACTION_UP) {
+                okHeld?.cancel()
+                if (!longOk && okPressEligible && event.eventTime - event.downTime >= 500) { longOk = true; openDetails() }
+                if (!longOk) activate()
+                longOk = false
+            }
+            return true
+        }
+        if (event.action != android.view.KeyEvent.ACTION_DOWN) return false
+        exitArmedAt = 0; exitNotice = ""
+        okHeld?.cancel()
+        return onKey(key, event.repeatCount)
+    }
+
+    private fun exitFromRoot() {
+        val now = SystemClock.elapsedRealtime()
+        if (exitArmedAt > 0 && now - exitArmedAt <= 3000) { exit(); return }
+        exitArmedAt = now
+        exitNotice = "push back again to exit."
+        scope.launch { delay(3000); if (SystemClock.elapsedRealtime() - exitArmedAt >= 3000) exitNotice = "" }
     }
 
     fun onKey(key: Key, repeat: Int): Boolean {
@@ -116,11 +168,13 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         if (now - lastBack < 40) return
         lastBack = now
         if (player != null) { playerBack?.invoke() ?: run { player = null }; return }
+        if (playbackJob?.isActive == true) { playbackJob?.cancel(); browse.cancel(); status = ""; return }
         when (gate) {
             Gate.Code -> cancelCode()
             Gate.Password -> { gate = Gate.Welcome; message = "" }
+            Gate.Pin -> { gate = Gate.Profiles; gateIndex = 0; message = ""; pinProfile = "" }
             Gate.Profiles -> enter(Section.Home)
-            Gate.Welcome -> exit()
+            Gate.Welcome -> exitFromRoot()
             Gate.App -> when (pane) {
                 Pane.Inspector -> pane = Pane.List
                 Pane.List -> if (stack.size > 1) {
@@ -128,7 +182,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
                     pane = Pane.List
                     reload()
                 } else pane = Pane.Spine
-                Pane.Spine -> exit()
+                Pane.Spine -> exitFromRoot()
             }
         }
     }
@@ -147,16 +201,20 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
 
     fun actionsFor(entry: Entry?): List<String> {
         if (entry == null) return emptyList()
+        if (resumeChecking[entry.ref] == true) return listOf("Checking progress", "Cancel")
         val names = ArrayList<String>()
         val playable = entry.action == "play" || (entry.action == "guide" && entry.extra.isNotEmpty())
         if (playable) {
             val id = playId(entry)
-            if (entry.action != "guide" && entry.extra != "live" && browse.progressOf(id) > 30_000) names.add("Resume")
-            names.add(if (entry.extra == "live" || entry.action == "guide") "Watch live" else "Play")
-            names.add(if (browse.isSaved(id)) "Remove" else "Save")
+            val resume = maxOf(browse.progressOf(id), resumePoints[id] ?: 0) > 0
+            if (entry.action != "guide" && entry.extra != "live" && resume) names.add("Resume")
+            names.add(if (entry.extra == "live" || entry.action == "guide") "Watch live" else if (resume || resumeFailures[id] == true) "Start over" else "Play")
+            if (resumeFailures[id] == true) names.add("Retry progress")
+            names.add(if (browse.isSaved(id)) "Remove from this TV" else "Save on this TV")
         }
         if (entry.action in OPENS) names.add("Open")
-        if (entry.action == "show") names.add(if (browse.isSaved(entry.ref)) "Remove" else "Save")
+        if (entry.action == "show") names.add(if (browse.isSaved(entry.ref)) "Remove from this TV" else "Save on this TV")
+        if (browse.signedIn && entry.action in listOf("play", "show")) names.add("Add or remove from Paramount+ cloud")
         return names
     }
 
@@ -173,6 +231,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             Gate.Welcome -> gateIndex = (gateIndex + delta).coerceIn(0, 2)
             Gate.Code -> gateIndex = (gateIndex + delta).coerceIn(0, 2)
             Gate.Password -> gateIndex = (gateIndex + delta).coerceIn(0, 3)
+            Gate.Pin -> gateIndex = (gateIndex + delta).coerceIn(0, 2)
             Gate.Profiles -> if (rows.isNotEmpty()) gateIndex = (gateIndex + delta).coerceIn(0, rows.lastIndex)
             Gate.App -> when (pane) {
                 Pane.Spine -> if (delta > 0 && rows.isNotEmpty()) pane = Pane.List
@@ -192,7 +251,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
 
     private fun linearPage(): Boolean {
         val kind = stack.lastOrNull()?.load?.kind ?: return false
-        return kind == "settings" || kind == "diagnostics" || kind == "search" || kind == "profiles"
+        return kind == "settings" || kind == "account" || kind == "diagnostics" || kind == "search" || kind == "profiles"
     }
 
     private fun moveList(delta: Int) {
@@ -264,6 +323,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
                 3 -> { gate = Gate.Welcome; message = "" }
                 else -> Unit
             }
+            Gate.Pin -> when (gateIndex) { 1 -> pinSubmitTick++; 2 -> { gate = Gate.Profiles; gateIndex = 0; message = "" } }
             Gate.Profiles -> selected()?.let { switch(it.ref) }
             Gate.App -> when (pane) {
                 Pane.Spine -> if (rows.isNotEmpty()) pane = Pane.List
@@ -275,13 +335,14 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
 
     private fun wantsKeyboard(): Boolean {
         if (gate == Gate.Password && gateIndex <= 1) return true
+        if (gate == Gate.Pin && gateIndex == 0) return true
         return gate == Gate.App && pane == Pane.List && selected()?.action == "query"
     }
 
     private fun open(entry: Entry?) {
         if (entry == null) return
         when (entry.action) {
-            "play" -> { inspector = 0; pane = Pane.Inspector }
+            "play" -> openDetails()
             "guide" -> push(Load("guide", entry.ref), entry.title + " guide")
             "show" -> push(Load("show", entry.ref), entry.title)
             "group" -> push(Load("group", entry.ref), entry.title)
@@ -293,14 +354,17 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             "related" -> push(Load("related", entry.ref), entry.title)
             "profiles" -> { scope.launch { showProfiles() } }
             "diagnostics" -> push(Load("diagnostics"), "Diagnostics")
+            "report-save" -> reportAction = "save"
+            "report-share" -> reportAction = "share"
+            "toggle-previews" -> { browse.togglePreviews(); reload() }
             "sign-in" -> { gate = Gate.Welcome; gateIndex = 0; message = "" }
             "sign-out" -> signOut()
             "retry" -> reload()
+            "retry-more" -> { rows = rows.filter { it.action != "retry-more" }; loadingMore = false; maybeMore(listIndex) }
             "submit-search" -> submitSearch()
             "profile" -> switch(entry.ref)
             "save-show" -> {
-                browse.toggleSave(entry.copy(title = pageTitle, action = "show", extra = ""))
-                reload()
+                save(entry.copy(title = pageTitle, action = "show", extra = ""))
             }
             else -> Unit
         }
@@ -309,21 +373,54 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     private fun runAction(name: String) {
         val entry = selected() ?: return
         when (name) {
+            "Cancel" -> { pane = Pane.List; status = "" }
             "Open" -> open(entry)
-            "Play" -> play(playId(entry), false, entry.title, resume = false)
+            "Play", "Start over" -> play(playId(entry), false, entry.title, resume = false)
             "Watch live" -> play(playId(entry), true, entry.title, resume = false)
             "Resume" -> play(playId(entry), false, entry.title, resume = true)
-            "Save", "Remove" -> {
+            "Retry progress" -> openDetails()
+            "Add or remove from Paramount+ cloud" -> save(entry, true)
+            "Save", "Remove", "Save on this TV", "Remove from this TV" -> {
                 val target = if (entry.action == "guide") entry.copy(action = "play", ref = entry.extra, extra = "live", title = entry.title)
                 else entry
-                status = if (browse.toggleSave(target)) "Saved to My List" else "Removed from My List"
+                save(target)
+            }
+        }
+    }
+
+    private fun save(entry: Entry, cloud: Boolean = false) {
+        scope.launch {
+            status = if (cloud) "Checking Paramount+ My List" else "Saving My List on this TV"
+            try { status = if (cloud) { if (browse.saveCloudEntry(entry)) "Saved to Paramount+ My List" else "Removed from Paramount+ My List" } else { if (browse.saveEntry(entry)) "Saved on this TV" else "Removed from this TV" } }
+            catch (error: Exception) { status = "My List was not confirmed · ${(error as? ApiException)?.code ?: "REQUEST_FAILED"}" }
+            rows = rows.toList()
+        }
+    }
+
+    private fun openDetails() {
+        val entry = selected() ?: return
+        pane = Pane.Inspector; inspector = 0
+        if (entry.action != "play" || entry.extra == "live" || !browse.signedIn) return
+        scope.launch {
+            resumeChecking[entry.ref] = true
+            status = "Checking resume position"
+            try {
+                val point = browse.resumePosition(entry.ref)
+                resumePoints[entry.ref] = maxOf(point, browse.progressOf(entry.ref))
+                resumeFailures.remove(entry.ref)
+                if (pane == Pane.Inspector && selected()?.ref == entry.ref) status = ""
+            } catch (error: Exception) {
+                resumeFailures[entry.ref] = true
+                if (pane == Pane.Inspector && selected()?.ref == entry.ref) status = "Paramount+ progress could not be checked. Retry progress or use the saved position on this TV."
+            } finally {
+                resumeChecking.remove(entry.ref)
             }
         }
     }
 
     private fun playFocused(resume: Boolean) {
         val entry = selected() ?: return
-        if (entry.action == "play") play(entry.ref, entry.extra == "live", entry.title, resume && entry.extra != "live")
+        if (entry.action == "play") openDetails()
         else if (entry.action == "guide" && entry.extra.isNotEmpty()) play(entry.extra, true, entry.title, false)
     }
 
@@ -335,11 +432,15 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
 
     private fun play(contentId: String, live: Boolean, title: String, resume: Boolean) {
         if (contentId.isEmpty()) return
-        scope.launch {
+        playbackJob?.cancel()
+        playbackJob = scope.launch {
             status = "Requesting playback"
             try {
-                player = browse.plan(contentId, resume, live, title)
-            } catch (error: Exception) {
+                val entry = selected()
+                player = browse.plan(contentId, resume, live, title).copy(image = entry?.image.orEmpty(), durationMs = entry?.durationMs ?: 0)
+                status = ""
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) {
                 val code = (error as? ApiException)?.code ?: "PLAYBACK_FAILED"
                 if (code == "SIGN_IN_REQUIRED") {
                     gate = Gate.Welcome
@@ -454,7 +555,11 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
                 if (stack.lastOrNull()?.load == load) rows = applyArt(rows, decorated)
                 browse.save(load, rows)
             } catch (_: CancellationException) {
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                if (stack.lastOrNull()?.load == load) {
+                    rows = rows.filter { it.action != "retry-more" } + Entry("Retry loading more", (error as? ApiException)?.code ?: "REQUEST_FAILED", "", "retry-more")
+                    status = "The next page could not be loaded."
+                }
             } finally {
                 loadingMore = false
             }
@@ -491,7 +596,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         poll?.cancel()
         job?.cancel()
         moreJob?.cancel()
-        browse.cancel()
+        browse.cancelAuthentication()
         while (activationChecks.tryReceive().isSuccess) { }
         gate = Gate.Code
         code = ""
@@ -526,7 +631,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
 
     private fun cancelCode() {
         poll?.cancel()
-        browse.cancel()
+        browse.cancelAuthentication()
         code = ""
         gate = Gate.Welcome
         message = ""
@@ -538,22 +643,37 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         poll = null
         code = ""
         if (browse.needsProfilePick()) showProfiles() else enter(Section.Home)
+        scope.launch { browse.preload() }
     }
 
     private suspend fun showProfiles() {
         rows = browse.entries(Load("profiles"))
         gate = Gate.Profiles
-        gateIndex = rows.indexOfFirst { it.detail == "Active" }.coerceAtLeast(0)
+        gateIndex = rows.indexOfFirst { it.detail.startsWith("Active") }.coerceAtLeast(0)
     }
 
     private fun switch(id: String) {
+        if (rows.firstOrNull { it.ref == id }?.let { it.extra == "pin" && !it.detail.startsWith("Active") } == true) {
+            pinProfile = id; gate = Gate.Pin; gateIndex = 0; message = ""; return
+        }
         scope.launch {
             try {
                 browse.switchProfile(id)
+                memory.clear(); resumePoints.clear(); resumeFailures.clear()
                 enter(Section.Home)
             } catch (error: Exception) {
                 message = (error as? ApiException)?.code ?: "PROFILE_FAILED"
             }
+        }
+    }
+
+    fun submitPin(pin: String) {
+        scope.launch {
+            try {
+                browse.switchWithPin(pinProfile, pin)
+                pinProfile = ""; memory.clear(); resumePoints.clear(); resumeFailures.clear()
+                enter(Section.Home)
+            } catch (error: Exception) { message = "PIN could not be verified · ${(error as? ApiException)?.code ?: "REQUEST_FAILED"}" }
         }
     }
 
@@ -566,6 +686,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             rows = emptyList()
             gate = Gate.Welcome
             gateIndex = 0
+            resumePoints.clear(); resumeFailures.clear()
             message = ""
         }
     }

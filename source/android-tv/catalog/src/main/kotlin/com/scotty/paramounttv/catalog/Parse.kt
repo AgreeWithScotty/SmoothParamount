@@ -134,7 +134,8 @@ fun videoEntry(row: JSONObject): Entry? {
     val poster = posterUrl(assets)
     val land = backdropUrl(assets).ifEmpty { thumbnail(source) }
     val live = if (source.optBoolean("isLive") || row.optBoolean("isLive")) "live" else ""
-    return Entry(title, detail, poster, "play", id, live, land, logoUrl(assets))
+    return Entry(title, detail, poster, "play", id, live, land, logoUrl(assets), source.whole("duration").toLong() * 1000,
+        source.text("trailerContentId").ifBlank { row.text("trailerContentId") }, row.text("videoPreviewURL").ifBlank { source.text("videoPreviewURL") })
 }
 
 fun showEntry(row: JSONObject): Entry? {
@@ -143,7 +144,7 @@ fun showEntry(row: JSONObject): Entry? {
     val title = row.text("title").ifBlank { row.text("showTitle") }.ifBlank { row.text("relatedShowTitle") }.ifBlank { "Series" }
     val about = row.text("about").ifBlank { row.text("relatedShowAboutCopy") }.ifBlank { row.text("category") }
     val assets = row.optJSONObject("showAssets")
-    return Entry(title, about, posterUrl(assets), "show", id, "", backdropUrl(assets), logoUrl(assets))
+    return Entry(title, about, posterUrl(assets), "show", id, "", backdropUrl(assets), logoUrl(assets), previewRef = row.text("trailerContentId"), previewUrl = row.text("videoPreviewURL"))
 }
 
 fun genres(json: JSONObject): List<Entry> {

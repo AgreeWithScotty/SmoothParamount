@@ -10,7 +10,22 @@ data class Entry(
     val extra: String = "",
     val backdrop: String = "",
     val logo: String = "",
+    val durationMs: Long = 0,
+    val previewRef: String = "",
+    val previewUrl: String = "",
+    val viewing: Viewing = Viewing(),
 )
+
+data class Viewing(val positionMs: Long = 0, val durationMs: Long = 0, val completed: Boolean = false, val known: Boolean = false) {
+    val fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val label: String get() = when {
+        !known -> ""
+        completed -> "Watched"
+        positionMs <= 0 -> "Unwatched"
+        durationMs > 0 -> "${positionMs / 60000} min played · ${(durationMs - positionMs).coerceAtLeast(0) / 60000} min left"
+        else -> "In Progress · ${positionMs / 60000} min played"
+    }
+}
 
 /** What a screen loads. `ref` and `extra` mean whatever that kind needs. */
 data class Load(val kind: String, val ref: String = "", val extra: String = "")
@@ -26,6 +41,9 @@ data class Plan(
     val positionMs: Long,
     val live: Boolean,
     val widevine: Boolean,
+    val image: String = "",
+    val durationMs: Long = 0,
+    val preview: Boolean = false,
 )
 
 class ApiException(val stage: String, val code: String, val http: Int) : java.io.IOException(code)

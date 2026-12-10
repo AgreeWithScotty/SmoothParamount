@@ -10,11 +10,12 @@ android {
         applicationId 'com.agreewithscotty.smoothparamount'
         minSdk 26
         targetSdk 37
-        versionCode 9
-        versionName '0.4.5-onn-tv-private'
+        versionCode 10
+        versionName '0.5.0-tv-features-private'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     buildFeatures { buildConfig true; compose true }
+    testBuildType project.hasProperty('serviceChecks') ? 'release' : 'debug'
     signingConfigs {
         privatePreview {
             def keyProperties = rootProject.file('private-signing/signing.properties')
@@ -56,6 +57,7 @@ dependencies {
     implementation 'androidx.media3:media3-exoplayer-hls:1.11.1'
     implementation 'androidx.media3:media3-exoplayer-dash:1.11.1'
     implementation 'androidx.media3:media3-ui:1.11.1'
+    implementation 'androidx.media3:media3-session:1.11.1'
     androidTestImplementation platform('androidx.compose:compose-bom:2026.12.00')
     androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'

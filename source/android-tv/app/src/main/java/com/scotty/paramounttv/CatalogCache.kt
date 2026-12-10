@@ -9,6 +9,7 @@ import java.io.File
 /** Last screenful for a load, so the next launch can paint before the network answers. */
 class CatalogCache(root: File) {
     private val dir = File(root, "catalog").apply { mkdirs() }
+    fun clear() { dir.listFiles()?.filter { it.isFile && it.extension == "json" }?.forEach { it.delete() } }
 
     fun read(load: Load): List<Entry> {
         val file = file(load)
@@ -28,6 +29,7 @@ class CatalogCache(root: File) {
                         extra = row.optString("extra"),
                         backdrop = row.optString("backdrop"),
                         logo = row.optString("logo"),
+                        durationMs = row.optLong("durationMs"), previewRef = row.optString("previewRef"), previewUrl = row.optString("previewUrl"),
                     ),
                 )
             }
@@ -51,7 +53,7 @@ class CatalogCache(root: File) {
                     .put("ref", row.ref)
                     .put("extra", row.extra)
                     .put("backdrop", row.backdrop)
-                    .put("logo", row.logo),
+                    .put("logo", row.logo).put("durationMs", row.durationMs).put("previewRef", row.previewRef).put("previewUrl", row.previewUrl),
             )
         }
         try {

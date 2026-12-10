@@ -1,6 +1,7 @@
 package com.scotty.paramounttv
 
 import com.scotty.paramounttv.catalog.Entry
+import com.scotty.paramounttv.catalog.Viewing
 import org.json.JSONObject
 
 /** Local My List and continue-watching marks for one profile key. */
@@ -9,9 +10,9 @@ class Shelf {
     private val saved = HashMap<String, HashMap<String, JSONObject>>()
     private val watching = HashMap<String, HashMap<String, JSONObject>>()
 
-    fun profile(id: String) { profile = id.ifBlank { "device" } }
+    @Synchronized fun profile(id: String) { profile = id.ifBlank { "device" } }
 
-    fun toggle(entry: Entry): Boolean {
+    @Synchronized fun toggle(entry: Entry): Boolean {
         val list = saved.getOrPut(profile) { LinkedHashMap() }
         val key = entry.ref
         if (key.isEmpty()) return false
@@ -23,33 +24,40 @@ class Shelf {
         return true
     }
 
-    fun isSaved(ref: String): Boolean = saved[profile]?.containsKey(ref) == true
+    @Synchronized fun isSaved(ref: String): Boolean = saved[profile]?.containsKey(ref) == true
 
-    fun mine(): List<Entry> = saved[profile]?.values?.map { entry(it) } ?: emptyList()
+    @Synchronized fun mine(): List<Entry> = saved[profile]?.values?.map { entry(it) } ?: emptyList()
 
-    fun watching(): List<Entry> = watching[profile]?.values?.map { entry(it) }?.filter { !it.extra.startsWith("done") } ?: emptyList()
+    @Synchronized fun watching(): List<Entry> = watching[profile]?.values?.filter { !it.optBoolean("finished") && it.optLong("position") > 0 }?.map { entry(it) } ?: emptyList()
 
-    fun position(ref: String): Long = watching[profile]?.get(ref)?.optLong("position") ?: 0L
-
-    fun note(entry: Entry, positionMs: Long, finished: Boolean) {
-        if (entry.ref.isEmpty() || entry.extra == "live") return
+    @Synchronized fun mergeRemote(entry: Entry, position: Long) {
         val list = watching.getOrPut(profile) { LinkedHashMap() }
-        if (finished || positionMs < 1000) {
-            if (finished) list.remove(entry.ref)
-            return
-        }
-        list[entry.ref] = record(entry, positionMs)
+        val previous = list[entry.ref]
+        list[entry.ref] = record(entry, maxOf(position, previous?.optLong("position") ?: 0)).put("finished", previous?.optBoolean("finished") ?: false)
     }
 
-    fun toJson(): JSONObject = JSONObject().put("saved", dump(saved)).put("watching", dump(watching))
+    @Synchronized fun position(ref: String): Long = watching[profile]?.get(ref)?.optLong("position") ?: 0L
+    @Synchronized fun viewing(ref: String, duration: Long = 0): Viewing {
+        val mark = watching[profile]?.get(ref) ?: return Viewing(durationMs = duration)
+        return Viewing(mark.optLong("position"), maxOf(duration, mark.optLong("duration")), mark.optBoolean("finished"), true)
+    }
 
-    fun load(json: JSONObject) {
+    @Synchronized fun note(entry: Entry, positionMs: Long, finished: Boolean) {
+        if (entry.ref.isEmpty() || entry.extra == "live") return
+        val list = watching.getOrPut(profile) { LinkedHashMap() }
+        if (positionMs < 1000 && !finished) return
+        list[entry.ref] = record(entry, positionMs).put("finished", finished)
+    }
+
+    @Synchronized fun toJson(): JSONObject = JSONObject().put("saved", dump(saved)).put("watching", dump(watching))
+
+    @Synchronized fun load(json: JSONObject) {
         saved.clear(); watching.clear()
         readInto(json.optJSONObject("saved"), saved)
         readInto(json.optJSONObject("watching"), watching)
     }
 
-    fun clear() { saved.clear(); watching.clear() }
+    @Synchronized fun clear() { saved.clear(); watching.clear() }
 
     private fun record(entry: Entry, positionMs: Long) = JSONObject()
         .put("title", entry.title)
@@ -59,11 +67,15 @@ class Shelf {
         .put("ref", entry.ref)
         .put("extra", entry.extra)
         .put("position", positionMs)
+        .put("duration", entry.durationMs)
+        .put("backdrop", entry.backdrop)
+        .put("logo", entry.logo)
 
     private fun entry(json: JSONObject): Entry {
         val position = json.optLong("position")
         val detail = if (position > 0) "Resume ${position / 60000} min" else json.optString("detail")
-        return Entry(json.optString("title"), detail, json.optString("image"), json.optString("action", "play"), json.optString("ref"), json.optString("extra"))
+        val ref = json.optString("ref")
+        return Entry(json.optString("title"), detail, json.optString("image"), json.optString("action", "play"), ref, json.optString("extra"), json.optString("backdrop"), json.optString("logo"), json.optLong("duration"), viewing = viewing(ref, json.optLong("duration")))
     }
 
     private fun dump(source: Map<String, Map<String, JSONObject>>): JSONObject {

@@ -1,0 +1,57 @@
+{
+  "date": "2026-12-09",
+  "version": "0.5.0-tv-features-private",
+  "version_code": 10,
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "checksums": {
+    "SmoothParamount-0.5.0-tv-features-private.apk": "beb825841d77935e79d23f1f998e492d3b5f0936ec61a55a9fe3a7ba0e6211b4",
+    "SmoothParamount-0.5.0-tv-features-private-source.zip": "4ff2804ce1f4b31a4c49a46dfc5331e7d92133cbb36dc6a059e7f27e62f85dbf"
+  },
+  "signature_sha256": "a3e97e6e82c6bd02001e76c7870621deae54618f5a504cb5ee44e085ee969bf8",
+  "local_build": "passed",
+  "lint_release": "passed",
+  "unit_tests": 27,
+  "onn_tests": {
+    "reported": 13,
+    "executed_passed": 11,
+    "opt_in_provider_skipped": 2,
+    "device": "onn. 4K Plus Streaming",
+    "android": 14
+  },
+  "native_account_restore": "passed during signed integration checks",
+  "preview_metadata": {
+    "sampled_movies": 40,
+    "with_duration": 40,
+    "with_returned_trailer_id": 22
+  },
+  "cloud_my_list": "not operationally verified; native TV session rejected by provider web account resolver",
+  "real_pin_acceptance": "not verified; masked input and provider validation are implemented, with no PIN bypass",
+  "release_branch_updated": false,
+  "public_release_created": false,
+  "signed_provider_tests": {
+    "metadata_preview_passed": true,
+    "cloud_write_skipped": true,
+    "rapid_catalog_cancellation_during_account_restore": "passed"
+  },
+  "preview_first_frame": "rendered for provider-returned trailer of One Mile: Chapter Two; no parent progress writes",
+  "protected_movie": {
+    "title": "One Mile: Chapter Two",
+    "widevine_keys": "loaded",
+    "first_frame": "rendered",
+    "advancing_position": "observed",
+    "home_background_checkpoint": "passed",
+    "media_session_released_on_home": true,
+    "resume_choices_on_return": true,
+    "paused_seek_delta_ms": 15000,
+    "paused_state_retained": true,
+    "protected_seek_playback": "NOT VERIFIED: insufficient output protection on current HDMI connection",
+    "connected_hdcp": 1,
+    "connected_hdcp_name": "HDCP_NONE",
+    "maximum_hdcp": 6,
+    "maximum_hdcp_name": "HDCP_V2_3",
+    "drm_security_level_changed": false
+  },
+  "diagnostic_save": "passed: Downloads file created; original requested filename diagnostic-report.jsonl; Android adds a suffix for duplicates",
+  "diagnostic_share": "passed: Android ChooserActivity opened; no transfer attempted",
+  "source_archive_files": 59
+}

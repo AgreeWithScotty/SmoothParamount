@@ -7,13 +7,19 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -79,8 +85,8 @@ private val stills = object : android.util.LruCache<String, ImageBitmap>(36) {}
 private var artDir: java.io.File? = null
 
 @Composable
-internal fun Type(text: String, style: TextStyle, modifier: Modifier = Modifier) {
-    BasicText(text = text, modifier = modifier, style = style)
+internal fun Type(text: String, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
+    BasicText(text = text, modifier = modifier, style = style, maxLines = maxLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
 }
 
 private fun friendly(detail: String): String = when (detail) {
@@ -92,7 +98,7 @@ private fun friendly(detail: String): String = when (detail) {
     else -> detail
 }
 
-private fun linearKind(kind: String) = kind == "settings" || kind == "diagnostics" || kind == "search" || kind == "profiles"
+private fun linearKind(kind: String) = kind == "settings" || kind == "account" || kind == "diagnostics" || kind == "search" || kind == "profiles"
 
 @Composable
 fun TvApp(browse: Browse) {
@@ -100,26 +106,29 @@ fun TvApp(browse: Browse) {
     artDir = context.cacheDir.resolve("stills").apply { mkdirs() }
     val scope = rememberCoroutineScope()
     val model = remember { AppModel(browse, scope, { (context as? android.app.Activity)?.finish() }).also { it.prime() } }
+    ReportActions(model)
     LaunchedEffect(Unit) { model.start() }
-    DisposableEffect(model) { onDispose { browse.cancel() } }
+    LaunchedEffect(model.gate, model.selected()?.ref, model.pageKind, model.player) {
+        if (model.gate == Gate.App && model.player == null) {
+            kotlinx.coroutines.delay(700)
+            model.browse.refreshViewing(model.rows.drop(model.listIndex).take(6))
+        }
+    }
+    DisposableEffect(model) { onDispose { browse.cancelAuthentication() } }
     BackHandler { model.back() }
     val rootFocus = remember { FocusRequester() }
     LaunchedEffect(model.gate, model.player, model.keyboard, model.pane, model.listIndex) {
         val query = model.pane == Pane.List && model.selected()?.action == "query"
-        val typing = model.keyboard > 0 && (model.gate == Gate.Password || query)
+        val typing = model.keyboard > 0 && (model.gate == Gate.Password || model.gate == Gate.Pin || query)
         if (model.player == null && !typing && !query) rootFocus.requestFocus()
     }
     MaterialTheme {
         Box(
             Modifier.fillMaxSize().background(Ink).focusRequester(rootFocus).focusable()
                 .onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown || model.player != null) false
-                    else {
-                        val code = event.nativeKeyEvent.keyCode
-                        if (code == android.view.KeyEvent.KEYCODE_BACK) {
-                            false // Let the Activity's BackHandler handle one complete press.
-                        } else model.onKey(event.key, event.nativeKeyEvent.repeatCount)
-                    }
+                    if (event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK) false
+                    else if (model.player != null) false
+                    else model.remoteKey(event.nativeKeyEvent, event.key)
                 },
         ) {
             when {
@@ -128,8 +137,10 @@ fun TvApp(browse: Browse) {
                 model.gate == Gate.Profiles -> ChoiceList(model, "Who’s watching", model.rows)
                 model.gate == Gate.Code -> CodeScreen(model)
                 model.gate == Gate.Password -> PasswordScreen(model)
+                model.gate == Gate.Pin -> PinScreen(model)
                 else -> Welcome(model)
             }
+            if (model.exitNotice.isNotEmpty()) Type(model.exitNotice, tileType, Modifier.align(Alignment.BottomCenter).background(Ink).padding(20.dp).testTag("exit-notice"))
         }
     }
 }
@@ -235,23 +246,38 @@ private fun ChoiceList(model: AppModel, title: String, rows: List<Entry>) {
             val selected = model.gateIndex == index
             CoverTile(entry.title, entry.detail, selected, Modifier.padding(top = 12.dp).testTag(if (selected) "selected-row" else "row-$index"))
         }
+        if (model.message.isNotBlank()) Type(model.message, meta, Modifier.padding(top = 12.dp))
+    }
+}
+
+@Composable
+private fun PinScreen(model: AppModel) {
+    var pin by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(model.keyboard) { if (model.keyboard > 0) { focus.requestFocus(); keyboard?.show() } }
+    LaunchedEffect(model.pinSubmitTick) { if (model.pinSubmitTick > 0) { val value = pin; pin = ""; model.submitPin(value) } }
+    Column(Modifier.fillMaxSize().padding(48.dp)) {
+        Type("PROFILE PIN", mast)
+        Type("Paramount+ requires your parental-control PIN to switch profiles.", meta, Modifier.padding(vertical = 16.dp))
+        Field(pin, { pin = it.filter(Char::isDigit).take(4) }, "PIN", model.gateIndex == 0, focus, KeyboardType.NumberPassword, true)
+        Type("Verify PIN", tileType.copy(color = if (model.gateIndex == 1) Color(0xFFFFC14D) else Paper), Modifier.padding(top = 18.dp))
+        Type("Cancel", tileType.copy(color = if (model.gateIndex == 2) Color(0xFFFFC14D) else Paper), Modifier.padding(top = 18.dp))
+        if (model.message.isNotBlank()) Type(model.message, meta, Modifier.padding(top = 18.dp))
     }
 }
 
 @Composable
 private fun Magazine(model: AppModel) {
-    val hero = model.rows.firstOrNull { it.backdrop.isNotEmpty() }?.backdrop
-        ?: model.rows.firstOrNull { it.image.isNotEmpty() }?.image
-    val showSpread = model.rows.any { it.backdrop.isNotEmpty() } && model.pageKind == "show"
     Box(Modifier.fillMaxSize()) {
-        if (showSpread && hero != null) Still(hero, Modifier.fillMaxSize(), ContentScale.Crop)
-        if (showSpread) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xCC0E0E10), Color(0x660E0E10), Color(0xF00E0E10)))))
         Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 24.dp)) {
             Masthead(model)
-            Type(model.pageTitle.uppercase(), mast.copy(fontSize = 34.sp), Modifier.padding(top = 8.dp).testTag("page-title"))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Type(model.pageTitle.uppercase(), mast.copy(fontSize = 28.sp), Modifier.padding(top = 6.dp).testTag("page-title"))
+                Type("Account · ${model.browse.profileName.ifBlank { if (model.browse.signedIn) "Profile" else "Sign in" }}${if (!model.browse.signedIn && model.browse.profileName.isNotBlank()) " · checking" else ""}", meta, Modifier.padding(top = 8.dp).testTag("account-header"))
+            }
             Type(model.status, meta.copy(color = Muted), Modifier.padding(bottom = 8.dp).testTag("page-status"))
-            val logo = model.rows.firstOrNull { it.logo.isNotEmpty() }?.logo
-            if (showSpread && logo != null) Still(logo, Modifier.height(64.dp).padding(bottom = 8.dp), ContentScale.Fit)
+            if (!linearKind(model.pageKind)) Hero(model)
             Spread(model, Modifier.weight(1f))
             LaunchedEffect(model.rows) { prefetch(model.rows) }
         }
@@ -264,14 +290,17 @@ private fun Details(model: AppModel) {
     val entry = model.selected() ?: return
     Box(Modifier.fillMaxSize().background(Ink).testTag("screen-details")) {
         val image = entry.backdrop.ifBlank { entry.image }
-        if (image.isNotEmpty()) Still(image, Modifier.fillMaxSize(), ContentScale.Fit)
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Ink, Color(0xE60E0E10), Color(0x990E0E10)))))
-        Column(Modifier.padding(48.dp, 32.dp).fillMaxWidth(0.75f)) {
-            Type(entry.title, mast)
+        if (image.isNotEmpty()) Still(image, Modifier.align(Alignment.CenterEnd).fillMaxWidth(0.58f).fillMaxSize(), ContentScale.Fit)
+        Column(Modifier.fillMaxWidth(0.43f).fillMaxSize().background(Color.Black).verticalScroll(rememberScrollState()).padding(28.dp)) {
+            if (entry.logo.isNotEmpty()) Still(entry.logo, Modifier.fillMaxWidth().height(58.dp), ContentScale.Fit)
+            else Type(entry.title, mast.copy(fontSize = 26.sp))
             Type(entry.detail, meta, Modifier.padding(top = 12.dp, bottom = 24.dp))
+            Type(model.browse.viewing(entry).label, meta.copy(color = Muted))
             model.actionsFor(entry).forEachIndexed { index, action ->
                 val selected = model.inspector == index
-                CoverTile(action, "", selected, Modifier.padding(bottom = 10.dp).testTag(if (selected) "selected-row" else "detail-$index"))
+                val reveal = remember { BringIntoViewRequester() }
+                LaunchedEffect(selected) { if (selected) reveal.bringIntoView() }
+                Type(action, tileType.copy(color = if (selected) Color(0xFFFFC14D) else Paper), Modifier.bringIntoViewRequester(reveal).padding(vertical = 10.dp).testTag(if (selected) "selected-row" else "detail-$index"))
             }
             Type("Back to return", meta.copy(color = Muted), Modifier.padding(top = 12.dp))
             if (model.status.isNotEmpty()) Type(model.status, meta, Modifier.padding(top = 8.dp))
@@ -287,9 +316,27 @@ private fun Masthead(model: AppModel) {
             val focused = selected && model.pane == Pane.Spine
             Type(
                 section.label.uppercase(),
-                navType.copy(fontSize = 16.sp, color = if (focused) Color(0xFFFFC14D) else if (selected) Paper else Muted),
-                Modifier.padding(end = 14.dp).testTag(if (focused) "selected-spine" else "spine-${section.name}"),
+                navType.copy(fontSize = 14.sp, color = if (focused) Color(0xFFFFC14D) else if (selected) Paper else Muted),
+                Modifier.padding(end = 10.dp).testTag(if (focused) "selected-spine" else "spine-${section.name}"),
             )
+        }
+    }
+}
+
+@Composable
+private fun Hero(model: AppModel) {
+    val entry = model.selected() ?: return
+    val image = entry.backdrop.ifBlank { entry.image }
+    Row(Modifier.fillMaxWidth().height(190.dp).padding(bottom = 10.dp)) {
+        Column(Modifier.weight(0.42f).fillMaxSize().background(Color.Black).padding(14.dp)) {
+            if (entry.logo.isNotBlank()) Still(entry.logo, Modifier.fillMaxWidth().height(44.dp), ContentScale.Fit)
+            else Type(entry.title, tileType.copy(fontSize = 24.sp))
+            Type(entry.detail.lineSequence().firstOrNull().orEmpty(), meta.copy(color = Muted), Modifier.padding(top = 8.dp))
+            val mark = model.browse.viewing(entry)
+            if (mark.known) Type(mark.label, meta.copy(fontSize = 14.sp), Modifier.padding(top = 6.dp))
+        }
+        PreviewPanel(model, entry, Modifier.weight(0.58f).fillMaxSize()) {
+            if (image.isNotBlank()) Still(image, Modifier.fillMaxSize(), ContentScale.Fit)
         }
     }
 }
@@ -314,7 +361,9 @@ private fun Spread(model: AppModel, modifier: Modifier) {
         Skeleton(modifier)
         return
     }
-    LazyColumn(state = state, modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+    val bandHeight = maxHeight.coerceIn(128.dp, 240.dp)
+    LazyColumn(state = state, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (linear) {
             items(model.rows.size) { index ->
                 ArtTile(model, index, wide = true, modifier = Modifier.fillMaxWidth().height(96.dp), field = field)
@@ -330,24 +379,25 @@ private fun Spread(model: AppModel, modifier: Modifier) {
             items(bands.size) { band ->
                 val ids = bands[band]
                 if (band % 2 == 0) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ArtTile(model, ids[0], wide = true, modifier = Modifier.weight(2f).aspectRatio(16f / 9f), field = field)
+                    Row(Modifier.fillMaxWidth().height(bandHeight), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ArtTile(model, ids[0], wide = true, modifier = Modifier.weight(2f).fillMaxHeight(), field = field)
                         if (ids.size > 1) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                ArtTile(model, ids[1], wide = true, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), field = field)
-                                if (ids.size > 2) ArtTile(model, ids[2], wide = true, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), field = field)
+                            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                ArtTile(model, ids[1], wide = true, modifier = Modifier.fillMaxWidth().weight(1f), field = field, compact = true)
+                                if (ids.size > 2) ArtTile(model, ids[2], wide = true, modifier = Modifier.fillMaxWidth().weight(1f), field = field, compact = true)
                             }
                         }
                     }
                 } else {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth().height(bandHeight), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         ids.forEach { id ->
-                            ArtTile(model, id, wide = false, modifier = Modifier.weight(1f).aspectRatio(2f / 3f), field = field)
+                            ArtTile(model, id, wide = false, modifier = Modifier.weight(1f).fillMaxHeight(), field = field)
                         }
                     }
                 }
             }
         }
+    }
     }
 }
 
@@ -368,7 +418,7 @@ private fun Skeleton(modifier: Modifier) {
 }
 
 @Composable
-private fun ArtTile(model: AppModel, index: Int, wide: Boolean, modifier: Modifier, field: FocusRequester) {
+private fun ArtTile(model: AppModel, index: Int, wide: Boolean, modifier: Modifier, field: FocusRequester, compact: Boolean = false) {
     val entry = model.rows.getOrNull(index) ?: return
     val selected = model.pane == Pane.List && model.listIndex == index
     val scale by animateFloatAsState(if (selected) 1.04f else 1f, tween(120), label = "tile")
@@ -398,11 +448,15 @@ private fun ArtTile(model: AppModel, index: Int, wide: Boolean, modifier: Modifi
             if (art.isNotEmpty()) Still(art, Modifier.fillMaxSize().padding(if (entry.action == "guide") 18.dp else 0.dp), ContentScale.Fit)
             if (mark.isNotEmpty()) Still(mark, Modifier.align(Alignment.TopStart).padding(12.dp).height(36.dp), ContentScale.Fit)
             Box(Modifier.fillMaxWidth().height(72.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE60E0E10)))))
-            Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
-                Type(entry.title, tileType)
+            Column(Modifier.align(Alignment.BottomStart).padding(if (compact) 7.dp else 12.dp)) {
+                Type(entry.title, tileType.copy(fontSize = if (compact) 16.sp else 22.sp), maxLines = 2)
                 val line = friendly(entry.detail).lineSequence().firstOrNull().orEmpty()
-                if (selected && line.isNotBlank()) Type(line, meta.copy(color = Muted))
+                if (selected && line.isNotBlank()) Type(line, meta.copy(color = Muted, fontSize = if (compact) 12.sp else 16.sp), maxLines = 1)
+                val viewing = model.browse.viewing(entry)
+                if (viewing.known) Type(viewing.label, meta.copy(fontSize = 13.sp, color = Muted))
             }
+            val mark = model.browse.viewing(entry)
+            if (mark.known && mark.durationMs > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(mark.fraction).height(4.dp).background(Color(0xFF009DFF)))
         }
     }
 }

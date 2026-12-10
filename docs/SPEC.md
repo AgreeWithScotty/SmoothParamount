@@ -1,6 +1,6 @@
-# Smooth Paramount 0.4.5
+# Smooth Paramount 0.5.0
 
-Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.4.5-onn-tv-private` (versionCode 9).
+Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.5.0-tv-features-private` (versionCode 10).
 
 ## Design
 
@@ -31,7 +31,7 @@ Sports              -> the same open rules as the row’s kind
 Search field        -> results
 Settings            -> Sign in, Diagnostics, or Profiles
 Play / Watch live   -> Player
-Back                -> outward; exit from the masthead or Welcome
+Back                -> outward; two distinct root presses within three seconds exit
 ```
 
 Multiple profiles are offered after a real sign-in when the account returns more than one. Back from the picker keeps the profile Paramount+ already marked active and opens Home. Choosing a row calls the switch endpoint and then opens Home.
@@ -78,9 +78,9 @@ Channel Up and Channel Down on Live and on a guide move one title in list order,
 
 A held D-pad arrives as repeats. Once `repeatCount` is 4 or more, each repeat jumps 6 tiles in reading order (one full spread) and stops at the ends. The spread scrolls so the focused tile stays on screen.
 
-OK on the masthead enters the spread. OK on a tile opens or plays it. Back pops a nested spread, then returns to the masthead, and on the masthead or Welcome it exits the app. Each section remembers its stack and index. The search field and the email and password fields take OK as “show the keyboard”.
+OK on the masthead enters the spread. OK on a tile opens or plays it. Back pops a nested spread, then returns to the masthead, and on the masthead or Welcome it shows the exit prompt; a second distinct press within three seconds exits. Each section remembers its stack and index. The search field and the email and password fields take OK as “show the keyboard”.
 
-The player takes over the screen. Its own list is Play or pause, Back 10 seconds, Forward 10 seconds, Subtitles and audio, Close. Up and down stay inside that list. Subtitles and audio opens the tracks Media3 reported; OK selects one; Back closes the track list and stays in the player. Back from the transport closes the player and restores the list selection underneath.
+The player takes over the screen. Its bottom controls are Play or pause, Subtitles and audio, and Close, with Try again after an error. Left/Right seek 15 seconds while preserving pause state. Up and Down reveal the controls and move within them. Subtitles and audio opens the tracks Media3 reported; OK selects one; Back closes the track list and stays in the player. Back from the transport closes the player and restores the list selection underneath.
 
 ## Remote
 
@@ -91,10 +91,10 @@ onn 4K (Google TV) keys this app handles:
 | `DPAD_UP` / `DPAD_DOWN` | On the masthead, Down enters the spread and Up stays. In the spread, move to the geometric neighbor. Repeats of 4 or more jump 6 tiles. |
 | `DPAD_LEFT` / `DPAD_RIGHT` | On the masthead, the previous or next section. In the spread, the geometric neighbor. No wrap. |
 | `DPAD_CENTER`, `ENTER`, `NUMPAD_ENTER` | Activate the focused item. |
-| `BACK` | Player track list, then player, then inspector, then the parent list, then the spine. On Welcome and on the spine, Back exits the app. On the code or password screen, Back cancels and returns to Welcome. A second Back within 40ms is ignored so one press delivered twice cannot pop two screens. |
+| `BACK` | Player track list, then player, then inspector, then the parent list, then the spine. On Welcome and on the spine, the first Back shows the exit prompt and a second distinct press within three seconds exits; held repeats count once. On the code or password screen, Back cancels and returns to Welcome. A second Back within 40ms is ignored so one press delivered twice cannot pop two screens. |
 | `MEDIA_PLAY_PAUSE`, `MEDIA_PLAY` | In the player, toggle play. On a playable row, start playback (resume when a position exists and the row is not live). |
 | `MEDIA_PAUSE` | Pause. |
-| `MEDIA_FAST_FORWARD` / `MEDIA_REWIND` | Seek 10 seconds. A repeat seeks 30 seconds. Ignored for live. |
+| `MEDIA_FAST_FORWARD` / `MEDIA_REWIND` | Seek exactly 15 seconds per event, preserving pause state. Ignored for live. |
 | `SEARCH` | Open Search and focus the list. |
 | `CHANNEL_UP` / `CHANNEL_DOWN` | Previous or next row while the Live list or a listings list is focused. |
 | `HOME` | Not handled. Google TV leaves the app. |
@@ -110,3 +110,7 @@ OK on a movie or episode opens its native title panel. Up/Down selects Play, Res
 ## Activation 0.4.5
 
 The service timing fields are milliseconds. Automatic polling follows the returned interval. Check now triggers an immediate serialized status request. Cancel and Back stop polling. Get a new code replaces the challenge; an expired code is cleared. Temporary request failures leave the retry loop active and show a status message.
+
+## Requested TV features in 0.5.0
+
+See [FEATURE_PARITY.md](FEATURE_PARITY.md) for the complete supplied checklist and provider limits. Root Back now requires a second distinct press within three seconds; holding Back counts once. Hold OK on a program opens actions. Selected-program hero art and optional audible previews occupy the fitted right panel, with a black information column on the left. Unknown viewing status is blank. Playback Left/Right seeks 15 seconds while preserving pause state; Up/Down reveals controls. MediaSession, timeline, checkpoints, retained diagnostics, Save/share and native profile PIN entry are implemented. Cloud My List and real PIN acceptance remain dependent on provider authorization.

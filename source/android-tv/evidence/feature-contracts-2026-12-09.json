@@ -1,0 +1,25 @@
+{
+  "checked_date": "2026-12-09",
+  "sources": [
+    {
+      "url": "https://www.paramountplus.com/_next/static/chunks/pages/_app-4e4c034f42be16ae.js",
+      "sha256": "6197efd61477e28afa1af2577c80df1dfb260035788f3b15349f9a625787c192"
+    },
+    {
+      "url": "https://www.paramountplus.com/_next/static/chunks/6839-251fa1a37b9c094c.js",
+      "sha256": "311a70a8a0abaeb55f92124a866f9ea10bbb1363b1a8dfd6208b2791aecbff3c"
+    },
+    {
+      "url": "https://www.paramountplus.com/_next/static/chunks/2648-fe5a5bbdf4a53872.js",
+      "sha256": "ae26d32671d36d4a0f6dcc795d903891172e6f80dd15cdd8f6e98c565bc60ebe"
+    }
+  ],
+  "operations": [
+    "myListConfig",
+    "myListIds",
+    "ToggleMyListStatus",
+    "isValidParentalControlPIN"
+  ],
+  "transport": "/api/tn/app-shell/graphql/",
+  "provider_account_boundary": "Native TV account is accepted; the website GraphQL account resolver did not accept it. Cloud mutation and real PIN acceptance are not verified operationally."
+}

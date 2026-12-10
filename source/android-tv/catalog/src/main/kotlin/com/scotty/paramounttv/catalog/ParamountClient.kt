@@ -26,17 +26,21 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
     private val liveFallbacks = HashMap<String, String>()
     private val dmaTokens = HashMap<String, String>()
     private val connections = Collections.synchronizedSet(HashSet<HttpURLConnection>())
+    private val connectionStages = java.util.concurrent.ConcurrentHashMap<HttpURLConnection, String>()
     var deviceId: String = randomDevice()
     var locale: String = "en-us"
     var account: JSONObject? = null
     private var challenge: JSONObject? = null
+    private var webContextReady = false
 
     val signedIn: Boolean get() = account != null
     val profileName: String get() = account?.optJSONObject("activeProfile")?.text("name") ?: ""
 
-    fun cancel() {
-        val open = connections.toList()
-        connections.clear()
+    fun cancel(includeAccount: Boolean = false) {
+        val protected = setOf("configuration", "account_status", "activation_code", "activation_status", "account_login", "profile_switch", "profile_pin", "progress_sync")
+        val open = synchronized(connections) {
+            connections.filter { includeAccount || connectionStages[it] !in protected }.also { connections.removeAll(it.toSet()) }
+        }
         for (connection in open) runCatching { connection.disconnect() }
     }
     fun diagnostics(): String = synchronized(log) { log.joinToString("\n") }
@@ -47,6 +51,7 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
         cookies.cookieStore.removeAll()
         liveFallbacks.clear()
         dmaTokens.clear()
+        webContextReady = false
     }
 
     fun exportCookies(): JSONArray {
@@ -56,6 +61,7 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
             list.put(JSONObject()
                 .put("name", cookie.name)
                 .put("value", cookie.value)
+                .put("version", cookie.version)
                 .put("domain", cookie.domain ?: "www.paramountplus.com")
                 .put("path", cookie.path ?: "/"))
         }
@@ -67,6 +73,7 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
         for (i in 0 until list.length()) {
             val row = list.getJSONObject(i)
             val cookie = HttpCookie(row.getString("name"), row.getString("value"))
+            cookie.version = row.optInt("version", 0)
             cookie.domain = row.getString("domain")
             cookie.path = row.optString("path", "/")
             cookie.secure = true
@@ -144,20 +151,30 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
     fun profiles(): List<Entry> {
         val current = account ?: throw ApiException("profile", "SIGN_IN_REQUIRED", 0)
         val active = current.getJSONObject("activeProfile").getString("id")
+        val fromKids = current.getJSONObject("activeProfile").text("profileType").let { it.contains("kid", true) || it.contains("child", true) }
         val rows = current.getJSONArray("accountProfiles")
         val items = ArrayList<Entry>()
         for (i in 0 until rows.length()) {
             val row = rows.getJSONObject(i)
             val id = safeToken(row.getString("id"))
             val name = row.text("name").ifBlank { "Profile" }
-            val mark = if (id == active) "Active" else "Switch"
-            items.add(Entry(name, mark, "", "profile", id, ""))
+            val kids = row.text("profileType").contains("kid", true)
+            val locked = row.optBoolean("isLocked") || current.optBoolean("requirePinSwitchProfileEnabled") || (fromKids && id != active)
+            val mark = listOf(if (id == active) "Active" else "Switch", if (kids) "Kids" else "", if (locked) "PIN required" else "").filter { it.isNotBlank() }.joinToString(" · ")
+            items.add(Entry(name, mark, row.text("profilePicPath"), "profile", id, if (locked) "pin" else ""))
         }
         return items
     }
 
-    fun switchProfile(id: String) {
+    fun switchProfile(id: String, pin: String? = null) {
         if (account == null) throw ApiException("profile", "SIGN_IN_REQUIRED", 0)
+        val target = profiles().firstOrNull { it.ref == id }
+        val active = account?.optJSONObject("activeProfile")?.text("id")
+        if (target?.extra == "pin" && id != active) {
+            if (pin == null) throw ApiException("profile", "PROVIDER_PIN_REQUIRED", 0)
+            val allowed = graph("query isValidParentalControlPIN(\u0024pin:String!){isValidParentalControlPIN(pin:\u0024pin)}", JSONObject().put("pin", pin), "profile_pin").optBoolean("isValidParentalControlPIN")
+            if (!allowed) throw ApiException("profile_pin", "PIN_NOT_ACCEPTED", 0)
+        }
         post("/v2.0/androidtv/user/account/profile/switch/${safeToken(id)}.json", emptyMap(), "profile_switch")
         verify()
     }
@@ -416,7 +433,7 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
         if (resume && !live) {
             try {
                 val progress = get("/v3.0/androidphone/video/streams.json", mapOf("contentId" to id), "resume_position")
-                position = progress.optLong("mediaTime").coerceAtLeast(0) * 1000
+                position = maxOf(progress.optLong("mediaTime").coerceAtLeast(0) * 1000, localMs.coerceAtLeast(0))
             } catch (error: ApiException) {
                 note("resume_position", error.code, error.http)
                 position = localMs.coerceAtLeast(0)
@@ -427,9 +444,90 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
         return Plan(manifest, license, token, id, title, position, live, widevine)
     }
 
-    fun beacon(contentId: String, positionMs: Long) {
+    fun resumePosition(contentId: String): Long {
+        if (!signedIn) throw ApiException("resume_position", "SIGN_IN_REQUIRED", 0)
+        val body = get("/v3.0/androidphone/video/streams.json", mapOf("contentId" to safeToken(contentId)), "resume_position")
+        if (!body.has("mediaTime") || body.isNull("mediaTime")) throw ApiException("resume_position", "PROGRESS_NOT_RETURNED", 0)
+        if (body.has("contentId") && body.text("contentId") != contentId) throw ApiException("resume_position", "PROGRESS_CONTENT_MISMATCH", 0)
+        return body.optLong("mediaTime").coerceAtLeast(0) * 1000
+    }
+
+    fun myList(): List<Entry> {
+        requireWebsiteAccount()
+        val result = graph("query myListConfig { myListConfig { watchListId content_type uuidId title thumbnail content { slug title isKidsContent } } }", JSONObject(), "my_list_read")
+        val list = result.optJSONArray("myListConfig") ?: throw ApiException("my_list_read", "UNRECOGNIZED_MY_LIST", 0)
+        return (0 until list.length()).mapNotNull { i ->
+            val row = list.optJSONObject(i) ?: return@mapNotNull null
+            val id = row.text("uuidId")
+            if (id.isBlank()) return@mapNotNull null
+            Entry(row.text("title"), "My List", row.text("thumbnail"), if (row.text("content_type").contains("show", true)) "show" else "play", id)
+        }
+    }
+
+    /** Published Paramount web operation; success is followed by an authoritative read. */
+    fun saveMyList(entry: Entry, wasSaved: Boolean): Boolean {
+        requireWebsiteAccount()
+        val query = "mutation ToggleMyListStatus(\u0024isInWatchlist:Boolean,\u0024contentType:String,\u0024contentId:String){toggleMyListStatus(isInWatchlist:\u0024isInWatchlist,contentType:\u0024contentType,contentId:\u0024contentId){success message}}"
+        val vars = JSONObject().put("isInWatchlist", wasSaved).put("contentType", if (entry.action == "show") "show" else "movie").put("contentId", safeToken(entry.ref))
+        val result = graph(query, vars, "my_list_write").optJSONObject("toggleMyListStatus")
+        if (result?.optBoolean("success") != true) throw ApiException("my_list_write", "MY_LIST_WRITE_REJECTED", 0)
+        val present = myList().any { it.ref == entry.ref }
+        if (present == wasSaved) throw ApiException("my_list_write", "MY_LIST_WRITE_NOT_CONFIRMED", 0)
+        return present
+    }
+
+    private fun graph(query: String, variables: JSONObject, stage: String): JSONObject {
+        if (!signedIn) throw ApiException(stage, "SIGN_IN_REQUIRED", 0)
+        websiteContext()
+        val operation = Regex("(?:query|mutation)\\s+([A-Za-z0-9_]+)").find(query)?.groupValues?.get(1)
+        val response = exchange("$ROOT/api/tn/app-shell/graphql/", emptyMap(), "POST", null, stage, true, false,
+            JSONObject().put("query", query).put("variables", variables).put("operationName", operation ?: JSONObject.NULL).toString())
+        if (response.optJSONArray("errors")?.length()?.let { it > 0 } == true) {
+            val message = response.getJSONArray("errors").optJSONObject(0)?.optString("message").orEmpty()
+            val category = when {
+                message.contains("Cannot query field", true) -> "OPERATION_UNAVAILABLE"
+                message.contains("syntax", true) -> "QUERY_SYNTAX"
+                message.contains("variable", true) -> "INVALID_VARIABLE"
+                message.contains("auth", true) || message.contains("logged", true) -> "NOT_AUTHORIZED"
+                message.contains("csrf", true) -> "CSRF_REQUIRED"
+                message.contains("operationName", true) -> "OPERATION_NAME_REQUIRED"
+                else -> "PROVIDER_FEATURE_REJECTED"
+            }
+            note(stage, category, 200)
+            throw ApiException(stage, category, 0)
+        }
+        return response.optJSONObject("data") ?: throw ApiException(stage, "GRAPHQL_DATA_NOT_RETURNED", 0)
+    }
+
+    private fun requireWebsiteAccount() {
+        val profile = graph("query UserFullProfile { userFullProfile { isLoggedIn } }", JSONObject(), "cloud_account").optJSONObject("userFullProfile")
+        if (profile?.optBoolean("isLoggedIn") != true) throw ApiException("cloud_account", "PARAMOUNT_CLOUD_AUTH_NOT_ACCEPTED", 0)
+    }
+
+    /** Obtain the provider's ordinary regional website context, without rendering or executing HTML. */
+    private fun websiteContext() {
+        if (webContextReady) return
+        val uri = URI.create("$ROOT/")
+        val connection = uri.toURL().openConnection() as HttpURLConnection
+        connectionStages[connection] = "website_context"
+        connections.add(connection)
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 15000; connection.readTimeout = 15000
+            connection.setRequestProperty("User-Agent", userAgent)
+            for ((key, values) in cookies.get(uri, emptyMap())) connection.setRequestProperty(key, values.joinToString("; "))
+            val status = connection.responseCode
+            if (status != 200) throw ApiException("website_context", "PROVIDER_CONTEXT_NOT_AVAILABLE", status)
+            cookies.put(uri, connection.headerFields)
+            connection.inputStream.use { readBounded(it, 4 * 1024 * 1024) }
+            webContextReady = true
+            note("website_context", "success", status)
+        } finally { connections.remove(connection); connectionStages.remove(connection); connection.disconnect() }
+    }
+
+    fun beacon(contentId: String, positionMs: Long, onResult: (Boolean) -> Unit = {}) {
         val profile = account?.optJSONObject("activeProfile") ?: return
-        if (positionMs < 1000) return
+        if (positionMs < 0) return
         val query = linkedMapOf(
             "contentid" to contentId,
             "userid" to profile.text("userId"),
@@ -444,8 +542,18 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
         enqueueProgress {
             try {
                 exchange("https://sparrow.paramountplus.com/streamer/v1.0/ingest/beacon.json", query, "GET", null, "progress_sync", false, false)
+                if (account?.optJSONObject("activeProfile")?.text("id") != profile.text("id")) {
+                    note("progress_confirm", "profile_changed_ignored", 0)
+                    onResult(false)
+                    return@enqueueProgress
+                }
+                val saved = resumePosition(contentId)
+                val confirmed = saved >= (positionMs - 15_000).coerceAtLeast(0)
+                note("progress_confirm", if (confirmed) "confirmed" else "not_yet_visible", 200)
+                onResult(confirmed)
             } catch (error: Exception) {
                 note("progress_sync", (error as? ApiException)?.code ?: error.javaClass.simpleName, (error as? ApiException)?.http ?: 0)
+                onResult(false)
             }
         }
     }
@@ -870,8 +978,9 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
         stage: String,
         useCookies: Boolean,
         tolerate: Boolean,
+        jsonBody: String? = null,
     ): JSONObject {
-        var current = appendQuery(address, query)
+        var current = if (address.startsWith("$ROOT/api/tn/")) address else appendQuery(address, query)
         var verb = method
         var body = form
         for (hop in 0 until 5) {
@@ -883,6 +992,7 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
                 throw ApiException(stage, "UNEXPECTED_API_ORIGIN", 0)
             }
             val connection = (uri.toURL() as URL).openConnection() as HttpURLConnection
+            connectionStages[connection] = stage
             connections.add(connection)
             try {
                 connection.instanceFollowRedirects = false
@@ -891,25 +1001,34 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
                 connection.requestMethod = verb
                 connection.setRequestProperty("User-Agent", userAgent)
                 connection.setRequestProperty("Accept", "application/json")
+                if (jsonBody != null) {
+                    connection.setRequestProperty("Origin", ROOT)
+                    connection.setRequestProperty("Referer", "$ROOT/")
+                    connection.setRequestProperty("request-source", if (stage.startsWith("my_list")) "my-list-config" else JSONObject(jsonBody).optString("operationName", stage))
+                }
                 if (useCookies) {
                     val headers = cookies.get(uri, emptyMap())
                     for ((key, value) in headers) connection.setRequestProperty(key, value.joinToString("; "))
                 }
-                if (body != null) {
-                    val encoded = body.entries.joinToString("&") { (key, value) ->
+                val began = System.nanoTime()
+                note(stage, "attempt=${hop + 1}", 0)
+                if (body != null || jsonBody != null) {
+                    val encoded = jsonBody ?: body!!.entries.joinToString("&") { (key, value) ->
                         encode(key) + "=" + encode(value)
                     }
                     val bytes = encoded.toByteArray(StandardCharsets.UTF_8)
                     connection.doOutput = true
-                    connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                    connection.setRequestProperty("Content-Type", if (jsonBody != null) "application/json" else "application/x-www-form-urlencoded")
                     connection.setFixedLengthStreamingMode(bytes.size)
                     connection.outputStream.use { it.write(bytes) }
                 }
                 val status = connection.responseCode
+                note(stage, "elapsed_ms=${(System.nanoTime() - began) / 1000000}", status)
                 if (useCookies) cookies.put(uri, connection.headerFields)
                 if (status in 300..399) {
                     val location = connection.getHeaderField("Location") ?: throw ApiException(stage, "REDIRECT_WITHOUT_LOCATION", status)
                     val next = uri.resolve(location).toString()
+                    note(stage, "redirect_hop=${hop + 1} same_origin=${URI.create(next).host == host}", status)
                     if (URI.create(next).host != host) throw ApiException(stage, "CROSS_ORIGIN_API_REDIRECT", status)
                     current = next
                     if (status == 303) {
@@ -945,10 +1064,20 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
                     note(stage, code, status)
                     throw ApiException(stage, code, status)
                 }
+                val shape = json.keys().asSequence().take(12).map { key ->
+                    val name = key.takeIf { it.matches(Regex("[A-Za-z][A-Za-z0-9_]{0,35}")) } ?: "field"
+                    "$name:${when (val value = json.opt(key)) { is JSONArray -> "array(${value.length()})"; is JSONObject -> "object"; else -> "scalar" }}"
+                }.joinToString(",").take(280)
+                note(stage, "structure=$shape", status)
                 note(stage, "success", status)
                 return json
+            } catch (error: Exception) {
+                val location = error.stackTrace.firstOrNull { it.className.startsWith("com.scotty.paramounttv") }
+                note(stage, "exception=${error.javaClass.simpleName} location=${location?.fileName ?: "native"}:${location?.lineNumber ?: 0}", 0)
+                throw error
             } finally {
                 connections.remove(connection)
+                connectionStages.remove(connection)
                 connection.disconnect()
             }
         }
