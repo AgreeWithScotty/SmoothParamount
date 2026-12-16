@@ -1,0 +1,40 @@
+{
+  "implementation_date": "2026-12-16",
+  "published_contract_source": "https://www.paramountplus.com/_next/static/chunks/pages/_app-4e4c034f42be16ae.js",
+  "public_contract_sha256": "6197efd61477e28afa1af2577c80df1dfb260035788f3b15349f9a625787c192",
+  "first_party_graphql": [
+    "/api/tn/app-shell/graphql/",
+    "/api/tn/signup/graphql/"
+  ],
+  "operations": [
+    "myListConfig",
+    "ToggleMyListStatus",
+    "IdentityLogin",
+    "SignIn",
+    "IdentityRegister",
+    "SignUp",
+    "SendForgotPasswordLink",
+    "createProfile",
+    "updateProfile",
+    "deleteProfile",
+    "isValidParentalControlPIN",
+    "GetUserSubscription",
+    "SignedInDevices",
+    "signOutAllDevicesSendEmail"
+  ],
+  "my_list_content_types": [
+    "MOVIE",
+    "SHOW"
+  ],
+  "registration_fields": [
+    "fullName",
+    "email",
+    "password",
+    "zip",
+    "birthday",
+    "requiredAgreement",
+    "optIn"
+  ],
+  "account_transport": "Retained first-party session cookies, including native API-scoped cookies, are forwarded only to first-party GraphQL. Identity-renewed cookie names replace older native-path duplicates.",
+  "credential_storage": "Registration fields, passwords and PINs are transient; retained session cookies and per-profile local data use the existing encrypted session store."
+}

@@ -135,7 +135,8 @@ fun videoEntry(row: JSONObject): Entry? {
     val land = backdropUrl(assets).ifEmpty { thumbnail(source) }
     val live = if (source.optBoolean("isLive") || row.optBoolean("isLive")) "live" else ""
     return Entry(title, detail, poster, "play", id, live, land, logoUrl(assets), source.whole("duration").toLong() * 1000,
-        source.text("trailerContentId").ifBlank { row.text("trailerContentId") }, row.text("videoPreviewURL").ifBlank { source.text("videoPreviewURL") })
+        source.text("trailerContentId").ifBlank { row.text("trailerContentId") }, row.text("videoPreviewURL").ifBlank { source.text("videoPreviewURL") },
+        seriesId = source.text("showId").ifBlank { source.text("cbsShowId") }, seasonNumber = season, episodeNumber = episode)
 }
 
 fun showEntry(row: JSONObject): Entry? {

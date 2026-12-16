@@ -36,7 +36,16 @@ internal fun PreviewPanel(model: AppModel, entry: Entry, modifier: Modifier, art
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var plan by remember(entry.ref) { mutableStateOf<Plan?>(null) }
     var frame by remember(entry.ref) { mutableStateOf(false) }
-    val enabled = model.browse.previewsEnabled && model.pane == Pane.List && model.player == null && (entry.previewUrl.isNotBlank() || model.browse.signedIn)
+    var foreground by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) foreground = true
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) foreground = false
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val enabled = foreground && model.browse.previewsEnabled && model.pane == Pane.List && model.player == null && (entry.previewUrl.isNotBlank() || model.browse.signedIn)
     LaunchedEffect(entry.ref, entry.previewRef, entry.previewUrl, enabled) {
         plan = null; frame = false
         if (enabled && (entry.previewUrl.isNotBlank() || entry.previewRef.isNotBlank())) {
@@ -59,7 +68,7 @@ internal fun PreviewPanel(model: AppModel, entry: Entry, modifier: Modifier, art
                 })
                 val item = MediaItem.Builder().setUri(preview.manifest)
                 if (preview.widevine) item.setDrmConfiguration(MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID).setLicenseUri(preview.license).setForceDefaultLicenseUri(true).build())
-                setMediaItem(item.build()); prepare(); play()
+                setMediaItem(item.build()); playWhenReady = true
             }
         }
     }
@@ -73,7 +82,7 @@ internal fun PreviewPanel(model: AppModel, entry: Entry, modifier: Modifier, art
     }
     Box(modifier) {
         artwork()
-        if (player != null && enabled) key(player) { AndroidView(factory = { PlayerView(it).apply { (videoSurfaceView as? android.view.SurfaceView)?.setSecure(securePreview); this.player = player; useController = false; isFocusable = false; resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT } }, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (frame) 1f else 0f }) }
+        if (player != null && enabled) key(player) { AndroidView(factory = { nativeVideoView(it, player, securePreview).apply { resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT } }, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (frame) 1f else 0f }, onRelease = { it.player = null }) }
         Box(Modifier.align(Alignment.CenterStart).width(18.dp).fillMaxHeight().background(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent))))
     }
 }

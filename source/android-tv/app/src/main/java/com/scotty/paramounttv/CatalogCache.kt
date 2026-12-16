@@ -30,6 +30,7 @@ class CatalogCache(root: File) {
                         backdrop = row.optString("backdrop"),
                         logo = row.optString("logo"),
                         durationMs = row.optLong("durationMs"), previewRef = row.optString("previewRef"), previewUrl = row.optString("previewUrl"),
+                        seriesId = row.optString("seriesId"), seasonNumber = row.optInt("seasonNumber"), episodeNumber = row.optInt("episodeNumber"),
                     ),
                 )
             }
@@ -40,7 +41,7 @@ class CatalogCache(root: File) {
     }
 
     fun write(load: Load, rows: List<Entry>) {
-        if (rows.isEmpty()) return
+        if (rows.isEmpty()) { file(load).delete(); return }
         val kept = rows.take(48)
         val array = JSONArray()
         for (row in kept) {
@@ -53,7 +54,8 @@ class CatalogCache(root: File) {
                     .put("ref", row.ref)
                     .put("extra", row.extra)
                     .put("backdrop", row.backdrop)
-                    .put("logo", row.logo).put("durationMs", row.durationMs).put("previewRef", row.previewRef).put("previewUrl", row.previewUrl),
+                    .put("logo", row.logo).put("durationMs", row.durationMs).put("previewRef", row.previewRef).put("previewUrl", row.previewUrl)
+                    .put("seriesId", row.seriesId).put("seasonNumber", row.seasonNumber).put("episodeNumber", row.episodeNumber),
             )
         }
         try {

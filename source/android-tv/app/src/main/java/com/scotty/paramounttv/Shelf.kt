@@ -29,11 +29,14 @@ class Shelf {
     @Synchronized fun mine(): List<Entry> = saved[profile]?.values?.map { entry(it) } ?: emptyList()
 
     @Synchronized fun watching(): List<Entry> = watching[profile]?.values?.filter { !it.optBoolean("finished") && it.optLong("position") > 0 }?.map { entry(it) } ?: emptyList()
+    @Synchronized fun history(): List<Entry> = watching[profile]?.values?.filter { it.optBoolean("finished") || it.optLong("position") > 0 }?.sortedByDescending { it.optLong("watchedAt") }?.map { entry(it) } ?: emptyList()
+    @Synchronized fun clearHistory() { watching.remove(profile) }
 
     @Synchronized fun mergeRemote(entry: Entry, position: Long) {
         val list = watching.getOrPut(profile) { LinkedHashMap() }
         val previous = list[entry.ref]
-        list[entry.ref] = record(entry, maxOf(position, previous?.optLong("position") ?: 0)).put("finished", previous?.optBoolean("finished") ?: false)
+        val complete = entry.copy(durationMs = maxOf(entry.durationMs, previous?.optLong("duration") ?: 0), image = entry.image.ifBlank { previous?.optString("image").orEmpty() }, backdrop = entry.backdrop.ifBlank { previous?.optString("backdrop").orEmpty() }, logo = entry.logo.ifBlank { previous?.optString("logo").orEmpty() }, seriesId = entry.seriesId.ifBlank { previous?.optString("seriesId").orEmpty() }, seasonNumber = entry.seasonNumber.takeIf { it > 0 } ?: previous?.optInt("seasonNumber") ?: 0, episodeNumber = entry.episodeNumber.takeIf { it > 0 } ?: previous?.optInt("episodeNumber") ?: 0)
+        list[entry.ref] = record(complete, maxOf(position, previous?.optLong("position") ?: 0)).put("finished", previous?.optBoolean("finished") ?: false).put("watchedAt", previous?.optLong("watchedAt") ?: 0)
     }
 
     @Synchronized fun position(ref: String): Long = watching[profile]?.get(ref)?.optLong("position") ?: 0L
@@ -46,7 +49,7 @@ class Shelf {
         if (entry.ref.isEmpty() || entry.extra == "live") return
         val list = watching.getOrPut(profile) { LinkedHashMap() }
         if (positionMs < 1000 && !finished) return
-        list[entry.ref] = record(entry, positionMs).put("finished", finished)
+        list[entry.ref] = record(entry, positionMs).put("finished", finished).put("watchedAt", System.currentTimeMillis())
     }
 
     @Synchronized fun toJson(): JSONObject = JSONObject().put("saved", dump(saved)).put("watching", dump(watching))
@@ -70,12 +73,13 @@ class Shelf {
         .put("duration", entry.durationMs)
         .put("backdrop", entry.backdrop)
         .put("logo", entry.logo)
+        .put("seriesId", entry.seriesId).put("seasonNumber", entry.seasonNumber).put("episodeNumber", entry.episodeNumber)
 
     private fun entry(json: JSONObject): Entry {
         val position = json.optLong("position")
         val detail = if (position > 0) "Resume ${position / 60000} min" else json.optString("detail")
         val ref = json.optString("ref")
-        return Entry(json.optString("title"), detail, json.optString("image"), json.optString("action", "play"), ref, json.optString("extra"), json.optString("backdrop"), json.optString("logo"), json.optLong("duration"), viewing = viewing(ref, json.optLong("duration")))
+        return Entry(json.optString("title"), detail, json.optString("image"), json.optString("action", "play"), ref, json.optString("extra"), json.optString("backdrop"), json.optString("logo"), json.optLong("duration"), viewing = viewing(ref, json.optLong("duration")), seriesId = json.optString("seriesId"), seasonNumber = json.optInt("seasonNumber"), episodeNumber = json.optInt("episodeNumber"))
     }
 
     private fun dump(source: Map<String, Map<String, JSONObject>>): JSONObject {

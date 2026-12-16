@@ -19,6 +19,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.scotty.paramounttv.catalog.Viewing
+import com.scotty.paramounttv.catalog.connectCloud
+import com.scotty.paramounttv.catalog.registerAccount
+import com.scotty.paramounttv.catalog.sendPasswordRecovery
+import com.scotty.paramounttv.catalog.manageProfile
+import com.scotty.paramounttv.catalog.removeProfile
+import com.scotty.paramounttv.catalog.subscriptionRows
+import com.scotty.paramounttv.catalog.deviceRows
+import com.scotty.paramounttv.catalog.sendDeviceManagementEmail
+import com.scotty.paramounttv.catalog.validateParentPin
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -63,6 +72,11 @@ interface Browse {
         if (!plan.preview) noteProgress(plan.contentId, plan.title, plan.image, positionMs, finished, plan.live)
     }
     suspend fun preview(entry: Entry): Plan? = null
+    val autoPlay: Boolean get() = true
+    val subtitlesEnabled: Boolean get() = false
+    suspend fun accountAction(action: String, values: Map<String, String>) { throw ApiException("account", "ACTION_UNAVAILABLE", 0) }
+    fun preference(key: String) {}
+    fun cloudSaved(ref: String): Boolean? = null
     fun playbackEvent(stage: String, outcome: String) {}
     fun noteProgress(contentId: String, title: String, image: String, positionMs: Long, finished: Boolean, live: Boolean)
 }
@@ -81,6 +95,8 @@ class AndroidBrowse(context: Context) : Browse {
     override var progressNotice by mutableStateOf("")
         private set
     private var revision by mutableStateOf(0)
+    private var cloudListIds: Set<String>? = null
+    override fun cloudSaved(ref: String): Boolean? { revision; return cloudListIds?.contains(ref) }
     private val refreshed = java.util.concurrent.ConcurrentHashMap<String, Long>()
     override var previewsEnabled by mutableStateOf(preferences.getBoolean("previews", true))
         private set
@@ -89,6 +105,26 @@ class AndroidBrowse(context: Context) : Browse {
     override val signedIn: Boolean get() { revision; return client.signedIn }
     override val profileName: String get() { revision; return client.profileName.ifBlank { savedProfileName } }
     override fun togglePreviews() { previewsEnabled = !previewsEnabled; preferences.edit().putBoolean("previews", previewsEnabled).apply() }
+    override val autoPlay: Boolean get() { revision; return preferences.getBoolean("autoplay", true) }
+    override val subtitlesEnabled: Boolean get() { revision; return preferences.getBoolean("subtitles", false) }
+    override fun preference(key: String) {
+        if (key !in setOf("autoplay", "subtitles")) return
+        preferences.edit().putBoolean(key, !preferences.getBoolean(key, key == "autoplay")).apply(); revision++
+    }
+    override suspend fun accountAction(action: String, values: Map<String, String>) = io {
+        if (action == "clear-history") { shelf.clearHistory(); persist(); revision++; return@io }
+        when (action) {
+            "connect-cloud" -> client.connectCloud(values["email"].orEmpty(), values["password"].orEmpty())
+            "register" -> client.registerAccount(values)
+            "recover" -> client.sendPasswordRecovery(values["email"].orEmpty())
+            "save-profile" -> client.manageProfile(values["id"].orEmpty(), values["name"].orEmpty(), when (values["type"]) { "Older kids" -> "KIDS"; "Younger kids" -> "YOUNGER_KIDS"; else -> "ADULT" }, values["pin"].orEmpty())
+            "delete-profile" -> client.removeProfile(values["id"].orEmpty(), values["pin"].orEmpty())
+            "devices-email" -> client.sendDeviceManagementEmail()
+            "unlock-playback" -> client.validateParentPin(values["pin"].orEmpty())
+            else -> throw ApiException("account", "ACTION_UNAVAILABLE", 0)
+        }
+        if (action !in setOf("recover", "devices-email", "unlock-playback")) { syncProfile(); cache.clear(); persist() }
+    }
 
     override fun hasStoredSession(): Boolean {
         val saved = try { store.read() } catch (_: Exception) { null } ?: return false
@@ -126,8 +162,9 @@ class AndroidBrowse(context: Context) : Browse {
         }
     }
 
-    override fun cached(load: Load): List<Entry> = cache.read(load)
-    override fun save(load: Load, rows: List<Entry>) { cache.write(load, rows) }
+    private val privateScreens = setOf("settings", "account", "profiles", "manage-profiles", "subscription", "devices", "diagnostics", "history", "mine", "progress")
+    override fun cached(load: Load): List<Entry> = if (load.kind in privateScreens) emptyList() else cache.read(load)
+    override fun save(load: Load, rows: List<Entry>) { if (load.kind !in privateScreens) cache.write(load, rows) }
     override suspend fun first(load: Load): Slice = io {
         when (load.kind) {
             "mine" -> Slice(myList(), null)
@@ -135,6 +172,11 @@ class AndroidBrowse(context: Context) : Browse {
             "settings", "account" -> Slice(settings(), null)
             "diagnostics" -> Slice(diagnosticsRows(), null)
             "profiles" -> Slice(client.profiles(), null)
+            "manage-profiles" -> Slice(client.profiles().map { it.copy(action = "edit-profile") } + Entry("Add profile", action = "new-profile"), null)
+            "subscription" -> Slice(client.subscriptionRows(), null)
+            "devices" -> Slice(client.deviceRows(), null)
+            "help" -> Slice(helpRows(), null)
+            "history" -> Slice(historyRows(), null)
             "show" -> {
                 val page = client.firstSlice(load)
                 val show = page.items.firstOrNull()
@@ -150,7 +192,7 @@ class AndroidBrowse(context: Context) : Browse {
         val profile = client.account?.optJSONObject("activeProfile")?.optString("id")
         kotlinx.coroutines.supervisorScope {
             listOf("groups", "genres", "collections", "channels", "sports", "mine", "progress", "search", "settings").map { kind ->
-                async { runCatching { val load = Load(kind); val page = first(load); if (client.account?.optJSONObject("activeProfile")?.optString("id") == profile) cache.write(load, page.items) }.onFailure { client.playbackEvent("preload", (it as? ApiException)?.code ?: it.javaClass.simpleName) } }
+                async { runCatching { val load = Load(kind); val page = first(load); if (client.account?.optJSONObject("activeProfile")?.optString("id") == profile) save(load, page.items) }.onFailure { client.playbackEvent("preload", (it as? ApiException)?.code ?: it.javaClass.simpleName) } }
             }.awaitAll()
         }
     }
@@ -176,8 +218,10 @@ class AndroidBrowse(context: Context) : Browse {
     }
     override suspend fun resumePosition(ref: String): Long = io { maxOf(shelf.position(ref), client.resumePosition(ref)) }
     override suspend fun saveCloudEntry(entry: Entry): Boolean = io {
-        val before = client.myList().any { it.ref == entry.ref }
-        val added = client.saveMyList(entry, before)
+        val target = if (entry.episodeNumber > 0 && entry.seriesId.isNotBlank()) entry.copy(action = "show", ref = entry.seriesId) else entry
+        val before = client.myList().any { it.ref == target.ref }
+        val added = client.saveMyList(target, before)
+        cloudListIds = client.myList().map { it.ref }.toSet(); revision++
         persist()
         added
     }
@@ -210,6 +254,7 @@ class AndroidBrowse(context: Context) : Browse {
 
     override suspend fun password(email: String, password: String) = io {
         client.password(email, password)
+        try { client.connectCloud(email, password) } catch (error: Exception) { client.playbackEvent("account_cloud_connect", (error as? ApiException)?.code ?: "REQUEST_FAILED") }
         syncProfile()
         persist()
     }
@@ -240,6 +285,11 @@ class AndroidBrowse(context: Context) : Browse {
             "settings", "account" -> settings()
             "diagnostics" -> diagnosticsRows()
             "profiles" -> client.profiles()
+            "manage-profiles" -> client.profiles().map { it.copy(action = "edit-profile") } + Entry("Add profile", action = "new-profile")
+            "subscription" -> client.subscriptionRows()
+            "devices" -> client.deviceRows()
+            "help" -> helpRows()
+            "history" -> historyRows()
             else -> client.load(load)
         }
     }
@@ -267,7 +317,7 @@ class AndroidBrowse(context: Context) : Browse {
 
     override fun checkpoint(plan: Plan, positionMs: Long, durationMs: Long, finished: Boolean, reason: String) {
         if (plan.preview || plan.live) return
-        shelf.note(Entry(plan.title, "", plan.image, "play", plan.contentId, durationMs = durationMs), positionMs, finished)
+        shelf.note(Entry(plan.title, "", plan.image, "play", plan.contentId, durationMs = durationMs, seriesId = plan.seriesId, seasonNumber = plan.seasonNumber, episodeNumber = plan.episodeNumber), positionMs, finished)
         persist(); revision++
         client.playbackEvent("progress_local", "event=$reason position_ms=$positionMs duration_ms=$durationMs finished=$finished")
         val profile = client.account?.optJSONObject("activeProfile")?.optString("id")
@@ -292,9 +342,9 @@ class AndroidBrowse(context: Context) : Browse {
     private fun myList(): List<Entry> {
         val local = shelf.mine().map { it.copy(detail = "Saved on this TV\n" + it.detail) }
         if (!client.signedIn) return local.ifEmpty { listOf(Entry("Nothing saved on this TV", "Hold OK on a program to save it", "", "none")) }
-        return try { (local + client.myList()).distinctBy { it.ref }.ifEmpty { listOf(Entry("My List is empty", "Hold OK on a program to save it", "", "none")) } }
+        return try { val remote = client.myList(); cloudListIds = remote.map { it.ref }.toSet(); revision++; (local + remote).distinctBy { it.ref }.ifEmpty { listOf(Entry("My List is empty", "Hold OK on a program to save it", "", "none")) } }
         catch (error: Exception) {
-            local.ifEmpty { listOf(Entry("Nothing saved on this TV", "Hold OK on a program to save it", "", "none")) } + Entry("Paramount+ cloud My List unavailable", "Paramount+ has not authorized this TV session for cloud lists. Local saves are available. Select to retry.", "", "retry")
+            local.ifEmpty { listOf(Entry("Nothing saved on this TV", "Hold OK on a program to save it", "", "none")) } + listOf(Entry("Retry Paramount+ My List", "Your saved programs on this TV remain available", "", "retry"), Entry("Reconnect Paramount+ account", "Sign in to refresh cloud account access", action = "connect-cloud"))
         }
     }
 
@@ -302,15 +352,35 @@ class AndroidBrowse(context: Context) : Browse {
         val rows = ArrayList<Entry>()
         if (client.signedIn) {
             rows.add(Entry(client.profileName.ifBlank { "Profile" }, "Switch profile", "", "profiles"))
+            rows.add(Entry("Manage profiles", "Create, rename or remove a profile", action = "manage-profiles"))
+            rows.add(Entry("Subscription", "Your plan and billing", action = "subscription"))
+            rows.add(Entry("Signed-in devices", "Account security and active devices", action = "devices"))
+            rows.add(Entry("Reconnect cloud account", "Refresh account access with email sign-in", action = "connect-cloud"))
             rows.add(Entry("Sign out", "", "", "sign-out"))
         } else {
             rows.add(Entry("Sign in", "Activation code or email", "", "sign-in"))
+            if (hasStoredSession()) rows.add(Entry("Refresh saved sign-in", "Reconnect after a temporary connection failure", action = "retry-account"))
         }
         rows.add(Entry("Diagnostics", "Redacted request log", "", "diagnostics"))
+        rows.add(Entry("Viewing history", "Played and completed programs on this TV", action = "history"))
         rows.add(Entry("Browsing previews", if (previewsEnabled) "On · with sound" else "Off", "", "toggle-previews"))
+        rows.add(Entry("Play next episode automatically", if (autoPlay) "On" else "Off", action = "toggle-autoplay"))
+        rows.add(Entry("Subtitles by default", if (subtitlesEnabled) "On" else "Off", action = "toggle-subtitles"))
+        rows.add(Entry("Help and support", "Sign-in, playback, billing and connection help", action = "help"))
         rows.add(Entry("Version", versionName, "", "none"))
         return rows
     }
+
+    private fun historyRows(): List<Entry> = shelf.history().ifEmpty { listOf(Entry("No viewing history", "Programs you play on this TV appear here.", action = "none")) } + Entry("Clear history on this TV", "Your Paramount+ cloud history is managed separately", action = "clear-history")
+
+    private fun helpRows(): List<Entry> = listOf(
+        Entry("Getting started", "Sign in with your activation code or email. Use the D-pad to browse; hold OK on a program for saved-list actions.", action = "information"),
+        Entry("Sign-in and password help", "Request an account recovery email", action = "recover"),
+        Entry("Playback and connection help", "Retry playback after reconnecting. Protected programs require a compatible HDMI connection with the TV powered on. Press Home to stop playback and keep your saved position.", action = "information"),
+        Entry("Manage subscription", "Billing or cancellation", action = "billing-help"),
+        Entry("Contact Paramount+", "Visit support.paramountplus.com on your phone or computer for account support.", action = "information"),
+        Entry("Diagnostics", "Save or share the complete diagnostic report", action = "diagnostics"),
+    )
 
     private fun diagnosticsRows(): List<Entry> {
         val lines = report.read().lineSequence().filter { it.isNotBlank() }.toList()
@@ -320,6 +390,7 @@ class AndroidBrowse(context: Context) : Browse {
     private fun syncProfile() {
         val id = client.account?.optJSONObject("activeProfile")?.optString("id").orEmpty()
         shelf.profile(id.ifBlank { "device" })
+        cloudListIds = null; progressNotice = ""; refreshed.clear()
         revision++
     }
 

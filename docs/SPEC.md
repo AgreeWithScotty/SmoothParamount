@@ -1,6 +1,6 @@
-# Smooth Paramount 0.5.0
+# Smooth Paramount 0.6.0
 
-Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.5.0-tv-features-private` (versionCode 10).
+Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.6.0-native-tv` (versionCode 11).
 
 ## Design
 
@@ -114,3 +114,11 @@ The service timing fields are milliseconds. Automatic polling follows the return
 ## Requested TV features in 0.5.0
 
 See [FEATURE_PARITY.md](FEATURE_PARITY.md) for the complete supplied checklist and provider limits. Root Back now requires a second distinct press within three seconds; holding Back counts once. Hold OK on a program opens actions. Selected-program hero art and optional audible previews occupy the fitted right panel, with a black information column on the left. Unknown viewing status is blank. Playback Left/Right seeks 15 seconds while preserving pause state; Up/Down reveals controls. MediaSession, timeline, checkpoints, retained diagnostics, Save/share and native profile PIN entry are implemented. Cloud My List and real PIN acceptance remain dependent on provider authorization.
+
+## Native account and playback flows in 0.6.0
+
+Welcome offers activation, email sign-in, catalog browsing, account creation and password recovery. Account forms use the D-pad to select fields; OK opens the keyboard, Left/Right changes a choice, and Back cancels and clears sensitive fields. The selected field/action scrolls into view. Profile lists also scroll and show provider avatars.
+
+Account includes profile management, subscription details, signed-in devices, account reconnection and confirmed sign-out. Help explains provider billing/device-security flows. Settings include autoplay, default subtitles and viewing history. History retains completed marks and supports confirmed clearing on this TV.
+
+Completion controls offer the actual next available episode, Replay and Return. A 15-second automatic-playback countdown appears when enabled; any remote input cancels it. Episode order and next seasons come from provider episode numbers and returned season availability. The player attaches its secure surface before DRM preparation, preserves local positions through retries and retains normal provider output-protection requirements.

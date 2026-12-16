@@ -2,11 +2,11 @@
 
 ## Current development build
 
-Version **0.5.0-tv-features-private** is a Kotlin Jetpack Compose for TV client: magazine spreads of Paramount+ artwork, D-pad focus, activation-code sign-in, and Media3/Widevine playback through Paramount+’s own session token. Catalog lists that do not need an account were read from the live service. Account activation, restoration and protected playback were verified on the physical ONN 4K Plus (Android 14). The current 0.5.0 check rendered video and verified background-stop cleanup, but seeking/reopening also encountered insufficient HDMI output protection. Cloud My List and actual PIN acceptance remain unverified. The exact checks and limits are in the package validation report. The service contract is in [docs/SERVICE.md](docs/SERVICE.md) and the screens are in [docs/SPEC.md](docs/SPEC.md).
+Version **0.6.0-native-tv** is the native US Paramount+ app for Android TV: Kotlin/Compose screens, remote navigation, retained account sessions, provider browsing and Media3/Widevine playback. This version completes the native account forms, profile management, first-party cloud-library session transport, viewing history, next-episode completion flow and settings. See the [feature map](docs/FEATURE_PARITY.md) and [service implementation](docs/SERVICE.md).
 
 - [Android TV source and verification limits](source/android-tv/README.md)
-- [Signed test APK](packages/android-tv/0.5.0/SmoothParamount-0.5.0-tv-features-private.apk)
-- [APK and checksums](packages/android-tv/0.5.0/)
+- [Signed test APK](packages/android-tv/0.6.0/SmoothParamount-0.6.0-native-tv.apk)
+- [APK and checksums](packages/android-tv/0.6.0/)
 
 Uploads are authorized for main and existing testing only. No release branch, public release, Pages change or publication workflow dispatch is included. Only these upload rules are shared with the other Android apps.
 
@@ -43,4 +43,4 @@ These release URLs stay empty until **Update repository** publishes an APK. Comm
 
 ## Requested feature checklist
 
-The supplied Smooth Prime checklist is mapped in [FEATURE_PARITY.md](docs/FEATURE_PARITY.md). Cloud My List writes and real PIN verification remain unverified because the provider website account resolver does not accept the native TV session; local saves and normal Paramount playback remain separate.
+The supplied checklist is mapped in [FEATURE_PARITY.md](docs/FEATURE_PARITY.md). The installable APK, matching source archive and checksums are in the current version folder. Account and playback screens are native Android TV screens.

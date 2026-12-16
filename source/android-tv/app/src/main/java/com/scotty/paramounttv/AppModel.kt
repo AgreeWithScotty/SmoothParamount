@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
 
-enum class Gate { Welcome, Code, Password, Pin, Profiles, App }
+enum class Gate { Welcome, Code, Password, Pin, Profiles, Form, App }
 enum class Pane { Spine, List, Inspector }
 
 enum class Section(val label: String, val load: Load) {
@@ -56,6 +56,16 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     var keyboard by mutableIntStateOf(0)
     var submitTick by mutableIntStateOf(0)
     var pinSubmitTick by mutableIntStateOf(0)
+    var form by mutableStateOf<NativeForm?>(null)
+    private var formReturnGate = Gate.App
+    private var formReturnPane = Pane.List
+    private var formJob: Job? = null
+    private var profileRevision = 0
+    var nextEpisode by mutableStateOf<Entry?>(null)
+        private set
+    private var playbackEntry: Entry? = null
+    private var playbackLoad: Load? = null
+    private var nextEpisodeJob: Job? = null
     private var pinProfile = ""
     var reportAction by mutableStateOf("")
     var exitNotice by mutableStateOf("")
@@ -172,6 +182,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         when (gate) {
             Gate.Code -> cancelCode()
             Gate.Password -> { gate = Gate.Welcome; message = "" }
+            Gate.Form -> closeForm()
             Gate.Pin -> { gate = Gate.Profiles; gateIndex = 0; message = ""; pinProfile = "" }
             Gate.Profiles -> enter(Section.Home)
             Gate.Welcome -> exitFromRoot()
@@ -214,7 +225,11 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         }
         if (entry.action in OPENS) names.add("Open")
         if (entry.action == "show") names.add(if (browse.isSaved(entry.ref)) "Remove from this TV" else "Save on this TV")
-        if (browse.signedIn && entry.action in listOf("play", "show")) names.add("Add or remove from Paramount+ cloud")
+        if (browse.signedIn && entry.action in listOf("play", "show") && entry.extra != "live") {
+            val series = entry.episodeNumber > 0 && entry.seriesId.isNotBlank()
+            val saved = browse.cloudSaved(if (series) entry.seriesId else entry.ref)
+            names.add(when (saved) { true -> if (series) "Remove series from Paramount+ My List" else "Remove from Paramount+ My List"; false -> if (series) "Save series to Paramount+ My List" else "Save to Paramount+ My List"; null -> if (series) "Update series in Paramount+ My List" else "Update Paramount+ My List" })
+        }
         return names
     }
 
@@ -228,10 +243,11 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
 
     private fun move(delta: Int) {
         when (gate) {
-            Gate.Welcome -> gateIndex = (gateIndex + delta).coerceIn(0, 2)
+            Gate.Welcome -> gateIndex = (gateIndex + delta).coerceIn(0, 4)
             Gate.Code -> gateIndex = (gateIndex + delta).coerceIn(0, 2)
             Gate.Password -> gateIndex = (gateIndex + delta).coerceIn(0, 3)
             Gate.Pin -> gateIndex = (gateIndex + delta).coerceIn(0, 2)
+            Gate.Form -> if (form?.busy != true) gateIndex = (gateIndex + delta).coerceIn(0, (form?.fields?.size ?: 0) + 1)
             Gate.Profiles -> if (rows.isNotEmpty()) gateIndex = (gateIndex + delta).coerceIn(0, rows.lastIndex)
             Gate.App -> when (pane) {
                 Pane.Spine -> if (delta > 0 && rows.isNotEmpty()) pane = Pane.List
@@ -251,7 +267,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
 
     private fun linearPage(): Boolean {
         val kind = stack.lastOrNull()?.load?.kind ?: return false
-        return kind == "settings" || kind == "account" || kind == "diagnostics" || kind == "search" || kind == "profiles"
+        return kind in setOf("settings", "account", "diagnostics", "search", "profiles", "manage-profiles", "subscription", "devices", "help")
     }
 
     private fun moveList(delta: Int) {
@@ -288,6 +304,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     }
 
     private fun left() {
+        if (gate == Gate.Form) { changeFormOption(-1); return }
         if (gate != Gate.App) return
         when (pane) {
             Pane.Spine -> moveSpine(-1)
@@ -297,6 +314,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     }
 
     private fun right() {
+        if (gate == Gate.Form) { changeFormOption(1); return }
         if (gate != Gate.App) return
         when (pane) {
             Pane.Spine -> moveSpine(1)
@@ -311,7 +329,9 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             Gate.Welcome -> when (gateIndex) {
                 0 -> startCode()
                 1 -> { gate = Gate.Password; gateIndex = 0; message = "" }
-                else -> enter(Section.Home)
+                2 -> enter(Section.Home)
+                3 -> createAccountForm()
+                4 -> recoveryForm()
             }
             Gate.Code -> when (gateIndex) {
                 0 -> activationChecks.trySend(Unit).let { }
@@ -324,6 +344,13 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
                 else -> Unit
             }
             Gate.Pin -> when (gateIndex) { 1 -> pinSubmitTick++; 2 -> { gate = Gate.Profiles; gateIndex = 0; message = "" } }
+            Gate.Form -> {
+                val current = form ?: return
+                if (current.busy) return
+                if (gateIndex < current.fields.size) {
+                    if (current.fields[gateIndex].options.isNotEmpty()) changeFormOption(1) else keyboard++
+                } else if (gateIndex == current.fields.size) submitForm() else closeForm()
+            }
             Gate.Profiles -> selected()?.let { switch(it.ref) }
             Gate.App -> when (pane) {
                 Pane.Spine -> if (rows.isNotEmpty()) pane = Pane.List
@@ -336,6 +363,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     private fun wantsKeyboard(): Boolean {
         if (gate == Gate.Password && gateIndex <= 1) return true
         if (gate == Gate.Pin && gateIndex == 0) return true
+        if (gate == Gate.Form) return form?.fields?.getOrNull(gateIndex)?.let { it.options.isEmpty() } == true
         return gate == Gate.App && pane == Pane.List && selected()?.action == "query"
     }
 
@@ -357,8 +385,24 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             "report-save" -> reportAction = "save"
             "report-share" -> reportAction = "share"
             "toggle-previews" -> { browse.togglePreviews(); reload() }
+            "toggle-autoplay" -> { browse.preference("autoplay"); reload() }
+            "toggle-subtitles" -> { browse.preference("subtitles"); reload() }
+            "manage-profiles" -> push(Load("manage-profiles"), "Manage profiles")
+            "subscription" -> push(Load("subscription"), "Subscription")
+            "devices" -> push(Load("devices"), "Signed-in devices")
+            "help" -> push(Load("help"), "Help and support")
+            "history" -> push(Load("history"), "Viewing history")
+            "clear-history" -> openForm(NativeForm("Clear viewing history?", "Remove this profile’s viewing positions and completed marks saved on this TV?", "clear-history", emptyList(), "Clear history"))
+            "new-profile" -> profileForm(null)
+            "edit-profile" -> profileForm(entry)
+            "connect-cloud" -> openForm(NativeForm("Reconnect account", "Refresh your Paramount+ cloud account access.", "connect-cloud", listOf(FormField("email", "Email"), FormField("password", "Password", true)), "Sign in"))
+            "recover" -> recoveryForm()
+            "devices-email" -> openForm(NativeForm("Manage devices", "Send the security email to your account address, then follow its link to manage signed-in devices.", "devices-email", emptyList(), "Send email"))
+            "billing-help" -> information("Manage subscription", "Visit paramountplus.com/account on your phone or computer to change your plan, payment details or cancel. If another provider bills your subscription, manage it in that provider’s subscription settings.")
+            "information" -> information(entry.title, entry.detail)
             "sign-in" -> { gate = Gate.Welcome; gateIndex = 0; message = "" }
-            "sign-out" -> signOut()
+            "retry-account" -> { status = "Refreshing sign-in"; start() }
+            "sign-out" -> openForm(NativeForm("Sign out?", "This removes the account session, saved programs and viewing history stored on this TV.", "sign-out", emptyList(), "Sign out"))
             "retry" -> reload()
             "retry-more" -> { rows = rows.filter { it.action != "retry-more" }; loadingMore = false; maybeMore(listIndex) }
             "submit-search" -> submitSearch()
@@ -379,7 +423,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             "Watch live" -> play(playId(entry), true, entry.title, resume = false)
             "Resume" -> play(playId(entry), false, entry.title, resume = true)
             "Retry progress" -> openDetails()
-            "Add or remove from Paramount+ cloud" -> save(entry, true)
+            "Remove from Paramount+ My List", "Save to Paramount+ My List", "Update Paramount+ My List", "Remove series from Paramount+ My List", "Save series to Paramount+ My List", "Update series in Paramount+ My List" -> save(entry, true)
             "Save", "Remove", "Save on this TV", "Remove from this TV" -> {
                 val target = if (entry.action == "guide") entry.copy(action = "play", ref = entry.extra, extra = "live", title = entry.title)
                 else entry
@@ -401,19 +445,22 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         val entry = selected() ?: return
         pane = Pane.Inspector; inspector = 0
         if (entry.action != "play" || entry.extra == "live" || !browse.signedIn) return
+        val profile = profileRevision
         scope.launch {
             resumeChecking[entry.ref] = true
             status = "Checking resume position"
             try {
                 val point = browse.resumePosition(entry.ref)
+                if (profile != profileRevision) return@launch
                 resumePoints[entry.ref] = maxOf(point, browse.progressOf(entry.ref))
                 resumeFailures.remove(entry.ref)
                 if (pane == Pane.Inspector && selected()?.ref == entry.ref) status = ""
             } catch (error: Exception) {
+                if (profile != profileRevision) return@launch
                 resumeFailures[entry.ref] = true
                 if (pane == Pane.Inspector && selected()?.ref == entry.ref) status = "Paramount+ progress could not be checked. Retry progress or use the saved position on this TV."
             } finally {
-                resumeChecking.remove(entry.ref)
+                if (profile == profileRevision) resumeChecking.remove(entry.ref)
             }
         }
     }
@@ -427,28 +474,75 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     fun retryPlayback() {
         val previous = player ?: return
         player = null
-        play(previous.contentId, previous.live, previous.title, resume = !previous.live)
+        play(previous.contentId, previous.live, previous.title, resume = !previous.live, source = playbackEntry)
     }
 
-    private fun play(contentId: String, live: Boolean, title: String, resume: Boolean) {
+    fun playNextEpisode() {
+        val next = nextEpisode ?: return
+        val index = rows.indexOfFirst { it.ref == next.ref }
+        if (index >= 0 && stack.isNotEmpty()) stack[stack.lastIndex] = stack.last().copy(index = index)
+        player = null
+        play(next.ref, false, next.title, resume = false, source = next)
+    }
+
+    fun replay() {
+        val previous = player ?: return
+        player = null
+        play(previous.contentId, previous.live, previous.title, resume = false, source = playbackEntry)
+    }
+
+    private fun play(contentId: String, live: Boolean, title: String, resume: Boolean, source: Entry? = null) {
         if (contentId.isEmpty()) return
         playbackJob?.cancel()
+        nextEpisodeJob?.cancel()
         playbackJob = scope.launch {
             status = "Requesting playback"
             try {
-                val entry = selected()
-                player = browse.plan(contentId, resume, live, title).copy(image = entry?.image.orEmpty(), durationMs = entry?.durationMs ?: 0)
+                val entry = source ?: selected()
+                playbackEntry = entry
+                if (source == null) playbackLoad = stack.lastOrNull()?.load?.takeIf { it.kind == "episodes" }
+                nextEpisode = null
+                player = browse.plan(contentId, resume, live, title).copy(image = entry?.image.orEmpty(), durationMs = entry?.durationMs ?: 0, seriesId = entry?.seriesId.orEmpty(), seasonNumber = entry?.seasonNumber ?: 0, episodeNumber = entry?.episodeNumber ?: 0)
                 status = ""
+                if (!live && entry != null) nextEpisodeJob = scope.launch { findNextEpisode(entry, playbackLoad) }
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) {
                 val code = (error as? ApiException)?.code ?: "PLAYBACK_FAILED"
-                if (code == "SIGN_IN_REQUIRED") {
+                if (code.contains("PARENTAL", true) || code.contains("PIN_REQUIRED", true)) {
+                    openForm(NativeForm("Parent PIN", "Enter your account’s parent PIN to continue with this program.", "unlock-playback", listOf(FormField("pin", "PIN", true)), "Continue", mapOf("contentId" to contentId, "title" to title, "live" to live.toString(), "resume" to resume.toString())))
+                } else if (code == "SIGN_IN_REQUIRED" || code == "AUTHENTICATED_ACCOUNT_NOT_RETURNED" || (error as? ApiException)?.http == 401) {
                     gate = Gate.Welcome
                     gateIndex = 0
                     message = "Sign in to play."
-                } else status = code
+                } else status = userMessage(error)
             }
         }
+    }
+
+    private suspend fun findNextEpisode(current: Entry, knownLoad: Load?) {
+        val id = current.ref
+        try {
+            val series = current.seriesId.ifBlank { stack.lastOrNull { it.load.kind == "show" }?.load?.ref.orEmpty() }
+            val seasons = if (series.isNotBlank()) browse.first(Load("show", series)).items.filter { it.action == "season" } else emptyList()
+            val load = knownLoad?.takeIf { current.seasonNumber <= 0 || it.extra.toIntOrNull() == current.seasonNumber } ?: seasons.firstOrNull { it.extra.toIntOrNull() == current.seasonNumber }?.let { Load("episodes", it.ref, it.extra) } ?: return
+            playbackLoad = load
+            var page = browse.first(load)
+            var pages = 0
+            val episodes = ArrayList<Entry>()
+            while (pages++ < 80 && player?.contentId == id) {
+                episodes += page.items.filter { it.action == "play" }
+                page = browse.more(load, page.next ?: break)
+            }
+            val numbered = episodes.firstOrNull { it.ref == id } ?: current
+            val following = if (numbered.episodeNumber > 0) episodes.filter { it.episodeNumber > numbered.episodeNumber }.minByOrNull { it.episodeNumber }
+                else episodes.dropWhile { it.ref != id }.drop(1).firstOrNull()
+            if (following != null) { if (player?.contentId == id) nextEpisode = following; return }
+            val nextSeason = seasons.filter { (it.extra.toIntOrNull() ?: 0) > (load.extra.toIntOrNull() ?: 0) }.minByOrNull { it.extra.toIntOrNull() ?: Int.MAX_VALUE } ?: return
+            val nextLoad = Load("episodes", nextSeason.ref, nextSeason.extra)
+            val first = browse.first(nextLoad).items.filter { it.action == "play" }.minByOrNull { it.episodeNumber.takeIf { n -> n > 0 } ?: Int.MAX_VALUE }
+            if (player?.contentId == id) nextEpisode = first
+        } catch (error: CancellationException) { throw error }
+        catch (error: Exception) { browse.playbackEvent("next_episode", (error as? ApiException)?.code ?: "REQUEST_FAILED") }
     }
 
     private fun submitSearch() {
@@ -513,7 +607,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
                     com.scotty.paramounttv.catalog.Slice(searchRows(current.load.ref), null)
                 } else browse.first(current.load)
                 if (stack.lastOrNull()?.load != current.load) return@launch
-                rows = slice.items
+                rows = slice.items.ifEmpty { listOf(Entry("Nothing available here", "Choose another category or try again later.", action = "none")) }
                 val index = current.index.coerceIn(0, (slice.items.size - 1).coerceAtLeast(0))
                 if (stack.lastOrNull()?.load == current.load) {
                     stack[stack.lastIndex] = stack.last().copy(index = index, next = slice.next)
@@ -527,12 +621,30 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                if (rows.isNotEmpty()) return@launch
+                if ((error as? ApiException)?.http == 401 || (error as? ApiException)?.code in setOf("SIGN_IN_REQUIRED", "AUTHENTICATED_ACCOUNT_NOT_RETURNED")) {
+                    rows = listOf(Entry("Sign in again", "Your Paramount+ session expired.", action = "sign-in")); status = ""; return@launch
+                }
+                if (rows.isNotEmpty()) {
+                    status = userMessage(error)
+                    rows = rows.filter { it.action != "retry" } + Entry("Retry refreshing", "The last available programs remain on screen", action = "retry")
+                    return@launch
+                }
                 val code = (error as? ApiException)?.code ?: "REQUEST_FAILED"
                 rows = if (code == "SIGN_IN_REQUIRED") listOf(Entry("Sign in to open this", code, "", "sign-in"))
-                else listOf(Entry("Try again", code, "", "retry"))
+                else listOf(Entry("Try again", userMessage(error), "", "retry"))
                 status = ""
             }
+        }
+    }
+
+    private fun userMessage(error: Exception): String {
+        val code = (error as? ApiException)?.code.orEmpty()
+        return when {
+            code.contains("SIGN_IN") || code.contains("AUTHENTICATED") -> "Your session expired. Sign in again to continue."
+            code.contains("REGION") -> "This program is unavailable in your region."
+            code.contains("ENTITLE") || code.contains("SUBSCRI") -> "This program requires an eligible Paramount+ subscription."
+            error is java.io.IOException && error !is ApiException -> "Could not connect to Paramount+. Check the connection and try again."
+            else -> "Paramount+ could not complete the request. Try again."
         }
     }
 
@@ -659,7 +771,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         scope.launch {
             try {
                 browse.switchProfile(id)
-                memory.clear(); resumePoints.clear(); resumeFailures.clear()
+                clearProfileScreens()
                 enter(Section.Home)
             } catch (error: Exception) {
                 message = (error as? ApiException)?.code ?: "PROFILE_FAILED"
@@ -671,15 +783,105 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         scope.launch {
             try {
                 browse.switchWithPin(pinProfile, pin)
-                pinProfile = ""; memory.clear(); resumePoints.clear(); resumeFailures.clear()
+                pinProfile = ""; clearProfileScreens()
                 enter(Section.Home)
             } catch (error: Exception) { message = "PIN could not be verified · ${(error as? ApiException)?.code ?: "REQUEST_FAILED"}" }
+        }
+    }
+
+    private fun clearProfileScreens() {
+        profileRevision++
+        nextEpisodeJob?.cancel(); nextEpisodeJob = null
+        memory.clear(); resumePoints.clear(); resumeFailures.clear(); resumeChecking.clear()
+        nextEpisode = null; playbackEntry = null; playbackLoad = null
+    }
+
+    private fun openForm(value: NativeForm) {
+        if (gate != Gate.Form) { formReturnGate = gate; formReturnPane = pane }
+        form?.clearSecrets()
+        form = value; gate = Gate.Form; gateIndex = 0; keyboard = 0
+    }
+
+    private fun closeForm() {
+        formJob?.cancel(); formJob = null
+        form?.clearSecrets(); form = null
+        gate = formReturnGate; pane = formReturnPane; gateIndex = 0; keyboard = 0
+    }
+
+    private fun changeFormOption(delta: Int) {
+        val current = form ?: return
+        if (current.busy) return
+        val field = current.fields.getOrNull(gateIndex) ?: return
+        if (field.options.isEmpty()) return
+        val at = field.options.indexOf(current.values[field.key]).coerceAtLeast(0)
+        current.values[field.key] = field.options[(at + delta + field.options.size) % field.options.size]
+    }
+
+    private fun information(title: String, description: String) = openForm(NativeForm(title, description, "information", emptyList(), "Back"))
+
+    private fun recoveryForm() = openForm(NativeForm("Reset password", "Paramount+ will email a secure link. Complete the reset on your phone or computer, then sign in here.", "recover", listOf(FormField("email", "Account email")), "Send recovery email"))
+
+    private fun createAccountForm() = openForm(NativeForm("Create Paramount+ account", "Creating an account does not purchase a subscription. Review paramountplus.com/legal/terms-of-use and privacy.paramount.com before accepting the agreement.", "register", listOf(
+        FormField("fullName", "Full name"), FormField("email", "Email"), FormField("password", "Password", true), FormField("zip", "ZIP code"), FormField("birthday", "Birthday (YYYY-MM-DD)"), FormField("requiredAgreement", "Accept terms and privacy policy", options = listOf("No", "Yes")),
+    ), "Create account"))
+
+    private fun profileForm(entry: Entry?) = openForm(NativeForm(if (entry == null) "Create profile" else "Edit profile", "Choose a profile name and viewing category. The primary and current profiles cannot be deleted.", "save-profile", listOf(
+        FormField("name", "Profile name", initial = entry?.title.orEmpty()),
+        FormField("type", "Profile category", options = listOf("Adult", "Older kids", "Younger kids"), initial = if (entry?.detail?.contains("Younger", true) == true) "Younger kids" else if (entry?.detail?.contains("Kids", true) == true) "Older kids" else "Adult"),
+        FormField("pin", "Parent PIN (if required)", true),
+    ) + if (entry != null) listOf(FormField("operation", "Action", options = listOf("Save changes", "Delete profile"))) else emptyList(), "Continue", mapOf("id" to entry?.ref.orEmpty())))
+
+    private fun submitForm() {
+        val current = form ?: return
+        if (current.busy) return
+        if (current.action == "information") { closeForm(); return }
+        if (current.action == "sign-out") { closeForm(); signOut(); return }
+        if (current.values["operation"] == "Delete profile") {
+            openForm(NativeForm("Delete profile?", "This removes the profile and its personalized provider history. This action cannot be undone.", "delete-profile", listOf(FormField("pin", "Parent PIN (if required)", true)), "Delete profile", current.metadata)); return
+        }
+        val values = current.metadata + current.values.toMap()
+        if (current.fields.any { it.key !in setOf("pin", "operation") && values[it.key].isNullOrBlank() }) {
+            current.notice = "Complete the required fields."; return
+        }
+        current.busy = true; current.notice = "Submitting"
+        current.clearSecrets()
+        formJob = scope.launch {
+            try {
+                browse.accountAction(current.action, values)
+                if (form !== current) return@launch
+                formJob = null
+                closeForm()
+                when (current.action) {
+                    "register", "connect-cloud" -> { clearProfileScreens(); enter(Section.Home) }
+                    "save-profile", "delete-profile" -> { clearProfileScreens(); enter(Section.Account); push(Load("manage-profiles"), "Manage profiles") }
+                    "recover" -> information("Check your email", "If Paramount+ accepts this account address, its recovery email contains the next steps. Return to sign-in after resetting your password.")
+                    "devices-email" -> information("Check your email", "Follow the account-security email to manage your signed-in devices.")
+                    "unlock-playback" -> play(values["contentId"].orEmpty(), values["live"] == "true", values["title"].orEmpty(), values["resume"] == "true", playbackEntry)
+                    else -> reload()
+                }
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) {
+                if (form === current) {
+                    current.busy = false
+                    val api = error as? ApiException
+                    current.notice = api?.displayMessage?.takeIf { it.isNotBlank() } ?: when (api?.code) {
+                        "PIN_NOT_ACCEPTED", "PARENT_PIN_REQUIRED" -> "Enter the account’s correct four-digit parent PIN."
+                        "CANNOT_DELETE_CURRENT_OR_PRIMARY_PROFILE" -> "Switch to another profile before deleting. The primary profile cannot be deleted."
+                        "AGREEMENT_REQUIRED" -> "Accept the terms and privacy policy to create an account."
+                        "ACCOUNT_CREATION_REJECTED" -> "Paramount+ could not create this account. Review the fields and try again."
+                        "ACCOUNT_SIGN_IN_REJECTED" -> "Paramount+ did not accept these sign-in details. Re-enter your email and password."
+                        "EMAIL_REQUIRED" -> "Enter a valid account email address."
+                        else -> userMessage(error)
+                    }
+                }
+            }
         }
     }
 
     private fun signOut() {
         scope.launch {
             browse.signOut()
+            clearProfileScreens()
             player = null
             memory.clear()
             stack.clear()

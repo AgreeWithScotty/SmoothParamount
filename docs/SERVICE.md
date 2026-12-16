@@ -85,7 +85,7 @@ All paths below are under `https://www.paramountplus.com/apps-api` unless noted.
 
 Home rows that need `userId` (personalized carousels) return a rejection while signed out. The screen says to sign in. Promotions, hubs, show groups, movies, search, and live listings do not.
 
-The published client reference stores My List on the device. No watchlist write route is called. My List in this app is the encrypted on-device shelf for the active profile. Continue watching reads that shelf and, once signed in, also reads `keepwatching.json`. An unrecognized keep-watching body is shown as a failure row instead of being dropped.
+My List combines the encrypted on-device shelf with the provider first-party GraphQL list. Cloud writes use ToggleMyListStatus and an authoritative myListConfig read-back. Continue watching reads that shelf and, once signed in, also reads `keepwatching.json`. An unrecognized keep-watching body is shown as a failure row instead of being dropped.
 
 ## Pagination
 
@@ -136,3 +136,11 @@ The TV code response reports milliseconds, as in the published protocol referenc
 ## Real account/device check — December 6, 2026
 
 On the physical onn. 4K Plus Streaming (Android 14), activation polling returned activated and account status returned an authenticated profile. After process restart, stored cookies were accepted by fresh account status. One Mile: Chapter Two produced a provider playback plan, accepted Widevine keys, first frame and advancing playback. Progress sync and the resume-position route returned HTTP 200; resumed playback received keys and rendered a frame. These results establish this account/device/title path, not every service feature. No account identifiers, credentials or media URLs are in the report.
+
+## First-party account and library operations in 0.6.0
+
+The published provider GraphQL contracts use `/api/tn/app-shell/graphql/` for My List, profile/PIN operations, password recovery, subscription details and signed-in devices. Identity sign-in and account registration use `/api/tn/signup/graphql/`. The native client forwards only cookies belonging to the same first-party host; native auth cookies scoped under `/apps-api` are available to that provider GraphQL transport. No cookies go to media/artwork hosts, and there is no anonymous website-context initialization or separate cloud-profile gate.
+
+Operations implemented: `myListConfig`, `ToggleMyListStatus`, `IdentityLogin` with published `SignIn` alternative, `IdentityRegister` with published `SignUp` alternative, `SendForgotPasswordLink`, `createProfile`, `updateProfile`, `deleteProfile`, `isValidParentalControlPIN`, `GetUserSubscription`, `SignedInDevices`, and `signOutAllDevicesSendEmail`. Native account status is retained as account/session authority. Passwords, PINs and registration fields are transient and cleared after use.
+
+The retained session refreshes through the existing native profile-switch/status contract. Progress confirmation reads survive unrelated catalog cancellation. The native video surface is established before preparation; media decoding, licensing and output protection remain native platform/provider operations.

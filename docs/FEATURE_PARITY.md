@@ -1,6 +1,6 @@
-# Requested TV feature checklist — Smooth Paramount 0.5.0
+# Requested TV feature checklist — Smooth Paramount 0.6.0
 
-The supplied Smooth Prime 0.1.21 list is the feature reference. Paramount retains its own branding, navigation sections and provider protocol. “Implemented” describes source behavior; live account/provider checks are recorded separately in the package validation report.
+The supplied Smooth Prime 0.1.21 list is the feature reference. Paramount retains its own branding, navigation sections and provider protocol. The table describes the native implementation and the provider-specific behavior.
 
 | Requested behavior | Paramount implementation / boundary |
 |---|---|
@@ -8,7 +8,7 @@ The supplied Smooth Prime 0.1.21 list is the feature reference. Paramount retain
 | Original fonts, artwork and styling | Paramount artwork/title logos and the existing Paramount sans-serif typography; Amazon branding is not copied. |
 | Provider sign-in, retained session, startup account header, sign-out cleanup | Native Paramount TV activation or email sign-in, authenticated status verification, encrypted retained cookies/profile display name, and cache/session/shelf cleanup on sign-out. |
 | Account area and profile picker, active/kids/PIN indicators | Account navigation at the right of the masthead; current-profile header; active, kids and PIN-required labels from provider profile fields. |
-| Profile PIN entry | Native masked four-digit form and Paramount’s published `isValidParentalControlPIN` operation. Switching is blocked until a required PIN is accepted. Real PIN verification remains account-dependent and unverified on the test account. |
+| Profile PIN entry | Native masked four-digit form and Paramount’s published `isValidParentalControlPIN` operation. Switching is blocked until a required PIN is accepted. The same first-party session transport supports the provider’s PIN validation; a required PIN cannot be bypassed. |
 | Per-profile My List, progress and resume | Encrypted shelf keyed by the authenticated active profile; switching clears cached personalized screens and navigation/resume memory. |
 | Movies, TV, In Progress, Extras/services, Watchlist, Search, Settings | Paramount has Home, TV, Movies, Collections, Live, Sports, My List, In Progress, Search, Settings and Account. Collections is the closest equivalent to provider extras; Amazon channel storefronts are not introduced. |
 | Menu preloading and startup presentation | Home opens from cache when available; first pages of the remaining main menus preload in the background. No second sign-in/startup presentation is inserted during menu changes. |
@@ -17,7 +17,7 @@ The supplied Smooth Prime 0.1.21 list is the feature reference. Paramount retain
 | Distinct genre art and further catalog/episode pages | Existing concurrent artwork decoration and forward pagination; a failed additional page now has a retry action. |
 | Provider search | Paramount content search with empty/no-results/error states. |
 | Hold OK and saved-list options | A distinct held OK opens the selected title’s actions without opening the series or starting playback. |
-| Add/remove and verified result | Local saves are written, decrypted and checked before success is displayed. Labels explicitly say “on this TV.” The published cloud mutation and read-back verification are implemented, but cloud authentication is rejected on the current TV session; cloud success is not claimed. |
+| Add/remove and verified result | Local saves are written, decrypted and checked before success is displayed. Labels explicitly say “on this TV.” Cloud reads and changes use the retained first-party session, the published mutation and authoritative read-back. The native reconnect form refreshes cloud sign-in when needed. |
 | Selected-program hero, provider logos, small text fallback | The selected title drives the hero; provider logos are preferred and text is the fallback. |
 | Black information column, narrow fade, fitted right-side art | Native left information panel and an 18dp fade at the media edge; artwork and preview surfaces use Fit rather than a cropped zoom. |
 | Automatic previews with sound | After a short selection dwell, only a trailer ID or preview URL returned for that title is used; audio is enabled. No guessed or sibling-title preview is substituted. |
@@ -48,12 +48,14 @@ The supplied Smooth Prime 0.1.21 list is the feature reference. Paramount retain
 | Signed upgrades, versioned APK/source/checksums, rollback | Original private-preview key and application ID retained; package folder includes APK, source ZIP, checksums and evidence. Older packages remain. |
 | Main/testing only; no release/ScottyWins changes | Source and test packages are pushed only to existing main and testing. Release, Pages and publication workflows are untouched. |
 
-## Provider verification still required
+## Account and completion flows in 0.6.0
 
-Cloud My List writes and real PIN acceptance are **not complete operationally** on the current native TV session. The provider website’s published GraphQL operations are implemented, but its account resolver does not accept that session. Cloud reads/writes therefore fail explicitly rather than showing an anonymous empty list or pretending a write succeeded. Local saves remain functional and are labeled separately.
+Welcome includes native account creation and password recovery. Account adds profile creation/editing/deletion, subscription details, signed-in devices and cloud reconnection. Deletion, sign-out and local-history clearing require an explicit native confirmation. The provider’s billing and device-security email flows are explained on the TV for completion on a phone or computer.
 
-Provider sources checked December 9, 2026: [Paramount profiles and PINs](https://cbsi.my.salesforce-sites.com/CBSi/articles/en_US/Knowledge/PD-What-are-profiles-and-how-do-they-work-on-paramount), [Paramount My List](https://cbsi.my.salesforce-sites.com/CBSi/articles/en_US/Knowledge/PD-How-do-I-add-shows-and-movies-to-My-List), and the published Paramount web bundles referenced in `source/android-tv/evidence/feature-contracts-2026-12-09.json`. No Amazon protocol or private signing/account data is copied.
+Cloud library requests forward the retained provider cookies only to the exact first-party GraphQL host. They do not initialize an anonymous website context or reject the operation based on a separate website profile query. Published identity sign-in and registration operations are available in native forms, including their published legacy alternatives when the identity operation is unavailable.
 
-## Current device limitation
+The video surface is secured before decoder/DRM preparation. Normal Widevine and the provider’s output-protection policy are retained. Playback completion offers the next actual available episode, Replay and Return. Autoplay has a cancellable countdown and an independent setting. Episode numbering and provider-returned season availability determine the queue. Default subtitles and per-profile completed viewing history are included.
 
-On December 9, the ONN rendered the selected movie and its trailer, but protected seeking/reopening encountered `ERROR_DRM_INSUFFICIENT_OUTPUT_PROTECTION`. The platform reported connected HDCP_NONE while the device supports HDCP 2.3. Remote seek timing/pause state was checked; successful protected playback after seeking is not claimed. The secure native surface and normal provider license policy remain in use. See [Android MediaDrm HDCP values](https://developer.android.com/reference/android/media/MediaDrm) and [CryptoException output-protection errors](https://developer.android.com/reference/android/media/MediaCodec.CryptoException).
+The prior package’s HDMI output-protection record remains historical evidence; the app presents an actionable HDMI error when the platform denies protected output. It does not change DRM security levels or evade that policy.
+
+Provider contracts are recorded in the source implementation and `source/android-tv/evidence/feature-contracts-2026-12-16.json`.

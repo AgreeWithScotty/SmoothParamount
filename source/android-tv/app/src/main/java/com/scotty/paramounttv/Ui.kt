@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -98,7 +99,7 @@ private fun friendly(detail: String): String = when (detail) {
     else -> detail
 }
 
-private fun linearKind(kind: String) = kind == "settings" || kind == "account" || kind == "diagnostics" || kind == "search" || kind == "profiles"
+private fun linearKind(kind: String) = kind in setOf("settings", "account", "diagnostics", "search", "profiles", "manage-profiles", "subscription", "devices", "help")
 
 @Composable
 fun TvApp(browse: Browse) {
@@ -119,7 +120,7 @@ fun TvApp(browse: Browse) {
     val rootFocus = remember { FocusRequester() }
     LaunchedEffect(model.gate, model.player, model.keyboard, model.pane, model.listIndex) {
         val query = model.pane == Pane.List && model.selected()?.action == "query"
-        val typing = model.keyboard > 0 && (model.gate == Gate.Password || model.gate == Gate.Pin || query)
+        val typing = model.keyboard > 0 && (model.gate == Gate.Password || model.gate == Gate.Pin || model.gate == Gate.Form || query)
         if (model.player == null && !typing && !query) rootFocus.requestFocus()
     }
     MaterialTheme {
@@ -138,6 +139,7 @@ fun TvApp(browse: Browse) {
                 model.gate == Gate.Code -> CodeScreen(model)
                 model.gate == Gate.Password -> PasswordScreen(model)
                 model.gate == Gate.Pin -> PinScreen(model)
+                model.gate == Gate.Form -> AccountForm(model)
                 else -> Welcome(model)
             }
             if (model.exitNotice.isNotEmpty()) Type(model.exitNotice, tileType, Modifier.align(Alignment.BottomCenter).background(Ink).padding(20.dp).testTag("exit-notice"))
@@ -150,16 +152,49 @@ private fun Welcome(model: AppModel) {
     Column(Modifier.fillMaxSize().padding(48.dp, 28.dp)) {
         Type("SMOOTH PARAMOUNT", mast)
         Type("Paramount+", navType.copy(color = Muted), Modifier.padding(top = 4.dp, bottom = 20.dp))
-        listOf("Activation code", "Email and password", "Browse the catalog").forEachIndexed { index, label ->
+        listOf("Activation code", "Email and password", "Browse the catalog", "Create account", "Reset password").forEachIndexed { index, label ->
             val selected = model.gateIndex == index
-            CoverTile(label, if (index == 0) "Sign in on the TV" else if (index == 1) "Use your account" else "Look around first", selected, Modifier.padding(bottom = 12.dp).testTag(if (selected) "welcome-selected" else "welcome-$index"))
+            Type(label, tileType.copy(fontSize = 26.sp, color = if (selected) Color(0xFFFFC14D) else Paper), Modifier.padding(vertical = 12.dp).testTag(if (selected) "welcome-selected" else "welcome-$index"))
         }
         if (model.message.isNotEmpty()) Type(model.message, meta.copy(color = Color(0xFFFF8A80)), Modifier.padding(top = 8.dp))
     }
 }
 
 @Composable
-private fun CoverTile(title: String, line: String, selected: Boolean, modifier: Modifier) {
+private fun AccountForm(model: AppModel) {
+    val form = model.form ?: return
+    val keyboard = LocalSoftwareKeyboardController.current
+    val requesters = remember(form) { form.fields.map { FocusRequester() } }
+    LaunchedEffect(model.keyboard, model.gateIndex) {
+        if (model.keyboard > 0 && form.fields.getOrNull(model.gateIndex)?.options?.isEmpty() == true) {
+            requesters[model.gateIndex].requestFocus(); keyboard?.show()
+        } else keyboard?.hide()
+    }
+    Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(36.dp)) {
+        Type(form.title.uppercase(), mast.copy(fontSize = 30.sp))
+        Type(form.description, meta, Modifier.padding(top = 12.dp, bottom = 16.dp).fillMaxWidth(0.85f))
+        form.fields.forEachIndexed { index, field ->
+            val selected = model.gateIndex == index
+            val reveal = remember { BringIntoViewRequester() }
+            LaunchedEffect(selected) { if (selected) reveal.bringIntoView() }
+            Column(Modifier.bringIntoViewRequester(reveal).padding(bottom = 6.dp)) {
+                Type(field.label, meta.copy(color = if (selected) Color(0xFFFFC14D) else Muted))
+                if (field.options.isEmpty()) Field(form.values[field.key].orEmpty(), { if (!form.busy) form.values[field.key] = if (field.key == "pin") it.filter(Char::isDigit).take(4) else it }, field.label, selected, requesters[index], when { field.secret -> KeyboardType.Password; field.key == "email" -> KeyboardType.Email; field.key == "zip" -> KeyboardType.Number; else -> KeyboardType.Text }, field.secret)
+                else Type("‹  ${form.values[field.key].orEmpty()}  ›", tileType.copy(color = if (selected) Color(0xFFFFC14D) else Paper), Modifier.padding(vertical = 10.dp))
+            }
+        }
+        listOf(form.submit, "Cancel").forEachIndexed { index, label ->
+            val selected = model.gateIndex == form.fields.size + index
+            val reveal = remember { BringIntoViewRequester() }
+            LaunchedEffect(selected) { if (selected) reveal.bringIntoView() }
+            Type(label, tileType.copy(color = if (selected) Color(0xFFFFC14D) else Paper), Modifier.bringIntoViewRequester(reveal).padding(vertical = 12.dp))
+        }
+        if (form.notice.isNotBlank()) Type(form.notice, meta, Modifier.padding(top = 12.dp))
+    }
+}
+
+@Composable
+private fun CoverTile(title: String, line: String, selected: Boolean, modifier: Modifier, icon: String = "") {
     val scale by animateFloatAsState(if (selected) 1.03f else 1f, tween(120), label = "cover")
     Box(
         modifier.fillMaxWidth().height(92.dp).graphicsLayer { scaleX = scale; scaleY = scale }
@@ -169,9 +204,12 @@ private fun CoverTile(title: String, line: String, selected: Boolean, modifier: 
             .padding(horizontal = 20.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Column {
-            Type(title, tileType.copy(fontSize = 28.sp, color = if (selected) Color(0xFFFFC14D) else Paper))
-            Type(line, meta.copy(color = Muted))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (icon.isNotBlank()) Still(icon, Modifier.width(64.dp).height(64.dp), ContentScale.Fit)
+            Column {
+                Type(title, tileType.copy(fontSize = 28.sp, color = if (selected) Color(0xFFFFC14D) else Paper))
+                Type(line, meta.copy(color = Muted))
+            }
         }
     }
 }
@@ -240,11 +278,13 @@ private fun Field(value: String, onValue: (String) -> Unit, hint: String, select
 
 @Composable
 private fun ChoiceList(model: AppModel, title: String, rows: List<Entry>) {
-    Column(Modifier.fillMaxSize().padding(48.dp, 28.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(48.dp, 28.dp)) {
         Type(title.uppercase(), mast, Modifier.testTag("page-title"))
         rows.forEachIndexed { index, entry ->
             val selected = model.gateIndex == index
-            CoverTile(entry.title, entry.detail, selected, Modifier.padding(top = 12.dp).testTag(if (selected) "selected-row" else "row-$index"))
+            val reveal = remember { BringIntoViewRequester() }
+            LaunchedEffect(selected) { if (selected) reveal.bringIntoView() }
+            CoverTile(entry.title, entry.detail, selected, Modifier.bringIntoViewRequester(reveal).padding(top = 12.dp).testTag(if (selected) "selected-row" else "row-$index"), entry.image)
         }
         if (model.message.isNotBlank()) Type(model.message, meta, Modifier.padding(top = 12.dp))
     }

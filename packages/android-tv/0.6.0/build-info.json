@@ -1,0 +1,29 @@
+{
+  "date": "2026-12-16",
+  "version": "0.6.0-native-tv",
+  "version_code": 11,
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "build_task": ":app:assembleRelease",
+  "signing_certificate_sha256": "a3e97e6e82c6bd02001e76c7870621deae54618f5a504cb5ee44e085ee969bf8",
+  "checksums": {
+    "SmoothParamount-0.6.0-native-tv.apk": "82581909494928590afedb91c397a86553c05f402bfcc5443d06837768193a34",
+    "SmoothParamount-0.6.0-native-tv-source.zip": "b043efc11ca579a1944077274c15794c63a162f8c6977a83963dbc836855994e"
+  },
+  "upload_branches": [
+    "main",
+    "testing"
+  ],
+  "included_flows": [
+    "native account registration and password recovery",
+    "native cloud account reconnection and session-cookie transport",
+    "profile creation, editing, deletion and PIN validation",
+    "cloud My List add/remove with provider result read-back",
+    "subscription details and signed-in devices",
+    "per-profile viewing history with confirmed local clearing",
+    "next available episode and cancellable autoplay",
+    "secure native video surface before player preparation",
+    "autoplay and default-subtitle preferences",
+    "sign-out and content-action confirmations",
+    "connection and expired-session recovery"
+  ]
+}

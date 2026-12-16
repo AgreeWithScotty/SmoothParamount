@@ -81,12 +81,16 @@ fun PlayerScreen(model: AppModel) {
     var interaction by remember { mutableIntStateOf(0) }
     var position by remember { mutableLongStateOf(plan.positionMs) }
     var duration by remember { mutableLongStateOf(plan.durationMs) }
+    var finished by remember { mutableStateOf(false) }
+    var autoAdvance by remember { mutableStateOf(true) }
+    var countdown by remember { mutableIntStateOf(15) }
     val failed = note.startsWith("ERROR_")
-    val buttons = listOf("Play or pause", "Subtitles and audio") + (if (failed) listOf("Try again", "Close") else listOf("Close"))
+    val buttons = if (finished) (if (model.nextEpisode != null) listOf("Play next episode") else emptyList()) + listOf("Play again", "Return to browsing")
+        else if (failed) listOf("Try again", "Close") else listOf("Play or pause", "Subtitles and audio", "Close")
     val playerFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     androidx.compose.runtime.LaunchedEffect(Unit) { playerFocus.requestFocus() }
     val player = remember(plan.manifest) {
-        if (!playable) null else buildPlayer(context, plan, model, { note = it }, { tracks = it })
+        if (!playable) null else buildPlayer(context, plan, model, { note = it }, { tracks = it }, { finished = true; controls = true; index = 0 })
     }
     val mediaSession = remember(player) { player?.let { MediaSession.Builder(context, it).build() } }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -95,12 +99,20 @@ fun PlayerScreen(model: AppModel) {
         if (plan.widevine) window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         onDispose { if (plan.widevine) window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
     }
-    LaunchedEffect(player, controls, interaction, picking, paused, failed) {
-        if (controls && !picking && !paused && !failed && player != null) {
+    LaunchedEffect(player, controls, interaction, picking, paused, failed, finished) {
+        if (controls && !picking && !paused && !failed && !finished && player != null) {
             delay(5000)
             controls = false
         }
     }
+    LaunchedEffect(finished, autoAdvance, model.nextEpisode?.ref, model.browse.autoPlay) {
+        if (finished && autoAdvance && model.nextEpisode != null && model.browse.autoPlay) {
+            countdown = 15
+            while (countdown > 0) { delay(1000); countdown-- }
+            model.playNextEpisode()
+        }
+    }
+    LaunchedEffect(buttons) { index = index.coerceIn(0, buttons.lastIndex.coerceAtLeast(0)) }
     LaunchedEffect(player) {
         var checkpointAt = android.os.SystemClock.elapsedRealtime()
         while (player != null) {
@@ -141,6 +153,7 @@ fun PlayerScreen(model: AppModel) {
             .onPreviewKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             val repeat = event.nativeKeyEvent.repeatCount
+            if (finished) autoAdvance = false
             interaction += 1
             if (!picking && event.key in listOf(Key.DirectionCenter, Key.Enter) && repeat > 0) return@onPreviewKeyEvent true
             if (!controls && !picking && event.key in listOf(Key.DirectionCenter, Key.Enter)) {
@@ -163,11 +176,14 @@ fun PlayerScreen(model: AppModel) {
                 Key.DirectionDown -> { index = (index + 1).coerceAtMost(buttons.lastIndex); true }
                 Key.DirectionUp -> { index = (index - 1).coerceAtLeast(0); true }
                 Key.DirectionCenter, Key.Enter -> {
-                    when (buttons[index]) {
+                    when (buttons.getOrNull(index)) {
                         "Play or pause" -> toggle(player) { paused = it }
                         "Subtitles and audio" -> picking = true
                         "Try again" -> model.retryPlayback()
                         "Close" -> model.back()
+                        "Play next episode" -> model.playNextEpisode()
+                        "Play again" -> model.replay()
+                        "Return to browsing" -> model.back()
                     }
                     true
                 }
@@ -184,20 +200,20 @@ fun PlayerScreen(model: AppModel) {
         if (player != null) {
             AndroidView(
                 factory = { viewContext ->
-                    PlayerView(viewContext).apply {
-                        (videoSurfaceView as? android.view.SurfaceView)?.setSecure(plan.widevine)
-                        this.player = player
-                        useController = false
+                    nativeVideoView(viewContext, player, plan.widevine).apply {
                         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
+                onRelease = { view -> view.player = null },
             )
         }
         if (controls || note.isNotEmpty() || paused || model.browse.progressNotice.isNotEmpty()) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(32.dp).background(Color(0xB0000000)).padding(16.dp)) {
             Type(plan.title, paper.copy(fontFamily = FontFamily.Serif, fontSize = 32.sp))
             if (note.isNotEmpty()) Type(note, paper, Modifier.padding(top = 8.dp).testTag("player-note"))
             if (paused) Type("Paused", paper.copy(color = amber), Modifier.padding(top = 8.dp).testTag("player-paused"))
+            if (finished && model.nextEpisode != null) Type("Up next: ${model.nextEpisode!!.title}${if (autoAdvance && model.browse.autoPlay) " · $countdown seconds" else ""}", paper.copy(fontSize = 20.sp), Modifier.padding(top = 8.dp))
+            if (finished && autoAdvance && model.browse.autoPlay && model.nextEpisode != null) Type("Press any button to cancel automatic playback.", paper.copy(fontSize = 16.sp))
             if (controls && !plan.live) {
                 Type("${timeLabel(position)} / ${timeLabel(duration)}", paper, Modifier.testTag("player-time"))
                 Box(Modifier.fillMaxWidth().height(5.dp).background(Color.DarkGray)) {
@@ -227,6 +243,7 @@ private fun buildPlayer(
     model: AppModel,
     note: (String) -> Unit,
     onTracks: (List<TrackChoice>) -> Unit,
+    onEnded: () -> Unit,
 ): ExoPlayer {
     val streams = DataSource.Factory { SecureMediaDataSource(plan.manifest, plan.token, false) }
     val manager = if (plan.widevine) DefaultDrmSessionManager.Builder()
@@ -239,8 +256,11 @@ private fun buildPlayer(
         .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(streams).setDrmSessionManagerProvider(protection))
         .build()
     player.setAudioAttributes(AudioAttributes.DEFAULT, true)
+    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !model.browse.subtitlesEnabled)
+        .setPreferredTextLanguage(java.util.Locale.getDefault().language)
+        .build()
     var frame = false
-    var last = 0L
     player.addListener(object : Player.Listener {
         override fun onRenderedFirstFrame() {
             frame = true; note(""); model.browse.playbackEvent("first_frame", "rendered")
@@ -257,7 +277,6 @@ private fun buildPlayer(
         override fun onIsPlayingChanged(playing: Boolean) {
             val position = player.currentPosition
             if (frame && position > 1000) model.browse.checkpoint(plan, position, player.duration.takeIf { it > 0 } ?: plan.durationMs, false, if (playing) "play" else "pause")
-            last = position
             model.browse.playbackEvent("is_playing", playing.toString())
         }
         override fun onPlaybackStateChanged(state: Int) {
@@ -266,6 +285,7 @@ private fun buildPlayer(
             if (state == Player.STATE_ENDED) {
                 model.browse.checkpoint(plan, player.currentPosition, player.duration.takeIf { it > 0 } ?: plan.durationMs, true, "completion")
                 note("Playback finished")
+                onEnded()
             }
         }
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
@@ -289,8 +309,9 @@ private fun buildPlayer(
     }
     player.setMediaItem(item.build())
     if (plan.positionMs > 0 && !plan.live) player.seekTo(plan.positionMs)
-    player.prepare()
-    player.play()
+    // Secure SurfaceView creation precedes DRM preparation. This also avoids acquiring a
+    // decoder for a view that was removed while a playback request was completing.
+    player.playWhenReady = true
     return player
 }
 

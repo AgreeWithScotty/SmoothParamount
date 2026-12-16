@@ -14,6 +14,9 @@ data class Entry(
     val previewRef: String = "",
     val previewUrl: String = "",
     val viewing: Viewing = Viewing(),
+    val seriesId: String = "",
+    val seasonNumber: Int = 0,
+    val episodeNumber: Int = 0,
 )
 
 data class Viewing(val positionMs: Long = 0, val durationMs: Long = 0, val completed: Boolean = false, val known: Boolean = false) {
@@ -44,6 +47,9 @@ data class Plan(
     val image: String = "",
     val durationMs: Long = 0,
     val preview: Boolean = false,
+    val seriesId: String = "",
+    val seasonNumber: Int = 0,
+    val episodeNumber: Int = 0,
 )
 
-class ApiException(val stage: String, val code: String, val http: Int) : java.io.IOException(code)
+class ApiException(val stage: String, val code: String, val http: Int, val displayMessage: String = "") : java.io.IOException(code)
