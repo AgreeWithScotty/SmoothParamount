@@ -1,4 +1,4 @@
-# Requested TV feature checklist — Smooth Paramount 0.7.1
+# Requested TV feature checklist — Smooth Paramount 0.8.0
 
 The supplied Smooth Prime 0.1.21 list is the feature reference. Paramount retains its own branding, navigation sections and provider protocol. The table describes the native implementation and the provider-specific behavior.
 
@@ -32,11 +32,11 @@ The supplied Smooth Prime 0.1.21 list is the feature reference. Paramount retain
 | Back stops playback; no upper-right Stop; stop on background | Back closes tracks first, then stops the main player and restores browsing. Controls are at the bottom; backgrounding stops main playback. |
 | Local checkpoints on periodic/pause/play/seek/stop/completion | Real player events write the encrypted shelf, including duration and completion. Live streams and previews are excluded. |
 | Positions survive closing and are scoped to profile/program | Stored in the encrypted session shelf under the exact selected provider content ID and active profile. |
-| Read provider resume, Resume/Start over, initial Resume focus | Details checks the selected content’s provider position and combines it with the local position; the farthest positive point wins. Resume is first. Progress checking offers Retry on failure and does not silently start a program. |
+| Read provider resume, Resume/Start over, initial Resume focus | Details checks the selected content’s provider position and combines it with the local position; pending local progress is retained over stale remote reads; otherwise the fresh provider position is used. Resume is first. Progress checking offers Retry on failure and does not silently start a program. |
 | Cancel preserves the saved position | Checking/canceling details writes no playhead. A playback request can also be canceled before the player opens. |
 | Upload progress and check after acknowledged final save | The known Paramount beacon runs on a serial background worker. The selected content’s streams endpoint is read afterward to check visibility; an unconfirmed save produces a notice. |
 | Local position when cloud saving fails | Local persistence precedes cloud work and is retained on failure. The player shows the cloud-save notice. |
-| Watched/Unwatched/In Progress, played/time-left, card bars | A known mark supplies labels and a progress bar. Completion is retained as Watched. Unknown status is blank; missing provider progress is not treated as Unwatched. |
+| Watched/Unwatched/In Progress, played/time-left, card bars | Cards show known Watched/Unwatched/In progress state, percentage, remaining time and a bar. Details/player show elapsed/total/remaining. Series identify the current or last-watched episode. Completion survives later pause/stop and rewatches retain their watched history. Unknown status is not treated as Unwatched. |
 | Estimated time marked `~` | No estimated timing is fabricated. Labels use actual player/provider duration; time-left is omitted when duration is unknown. |
 | Background visible-title progress refresh | Selected/visible playable IDs refresh with throttling; exact content ID and profile checks prevent mixing titles or profiles. |
 | Trailer/sibling-episode protection | Preview plans cannot checkpoint; resume requests use the exact selected ID and reject a different returned ID. |
@@ -59,3 +59,7 @@ The video surface is secured before decoder/DRM preparation. Normal Widevine and
 The prior package’s HDMI output-protection record remains historical evidence; the app presents an actionable HDMI error when the platform denies protected output. It does not change DRM security levels or evade that policy.
 
 Provider contracts are recorded in the source implementation and `source/android-tv/evidence/feature-contracts-2026-12-16.json`.
+
+## Remote and series updates in 0.8.0
+
+See [REMOTE_AND_EPISODES.md](REMOTE_AND_EPISODES.md) for the complete current map. Next episode carries its actual season context, including when crossing into the next returned season. Player state is fresh for every playback generation. Autoplay retains a cancellable countdown; queue failures offer Retry and the final available episode has an explicit end state. All visible playable cards refresh provider positions in limited batches; pending local positions survive cloud errors and are acknowledged only within a bidirectional position tolerance.

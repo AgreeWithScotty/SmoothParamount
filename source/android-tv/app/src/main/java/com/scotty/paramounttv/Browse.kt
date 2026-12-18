@@ -66,9 +66,11 @@ interface Browse {
     suspend fun preload() {}
     suspend fun refreshViewing(rows: List<Entry>) {}
     suspend fun resumePosition(ref: String): Long = progressOf(ref)
+    suspend fun resume(entry: Entry): Long = resumePosition(entry.ref)
     suspend fun saveEntry(entry: Entry): Boolean = toggleSave(entry)
     suspend fun saveCloudEntry(entry: Entry): Boolean = saveEntry(entry)
     fun viewing(entry: Entry): Viewing = entry.viewing
+    fun seriesCurrent(entry: Entry): Entry? = null
     fun checkpoint(plan: Plan, positionMs: Long, durationMs: Long, finished: Boolean, reason: String) {
         if (!plan.preview) noteProgress(plan.contentId, plan.title, plan.image, positionMs, finished, plan.live)
     }
@@ -207,26 +209,44 @@ class AndroidBrowse(context: Context) : Browse {
         }
     }
 
-    override fun viewing(entry: Entry): Viewing { revision; return shelf.viewing(entry.ref, entry.durationMs) }
+    override fun viewing(entry: Entry): Viewing {
+        revision
+        val local = shelf.viewing(entry.ref, entry.durationMs)
+        return if (local.known) local else entry.viewing.copy(durationMs = maxOf(entry.durationMs, entry.viewing.durationMs))
+    }
+    override fun seriesCurrent(entry: Entry): Entry? { revision; return if (entry.action == "show") shelf.seriesCurrent(entry.ref) else null }
     override suspend fun refreshViewing(rows: List<Entry>) {
         if (!client.signedIn) return
         val profile = client.account?.optJSONObject("activeProfile")?.optString("id").orEmpty()
-        io {
-            rows.filter { it.action == "play" && it.extra != "live" && it.ref.isNotBlank() }.take(6).forEach { entry ->
+        withContext(Dispatchers.IO) {
+            rows.filter { it.action == "play" && it.extra != "live" && it.ref.isNotBlank() }.distinctBy { it.ref }.take(30).chunked(4).forEach { batch ->
+              kotlinx.coroutines.coroutineScope { batch.map { entry -> async {
                 val key = profile + ":" + entry.ref
                 val now = System.currentTimeMillis()
-                if (now - (refreshed[key] ?: 0) < 60_000) return@forEach
-                refreshed[key] = now
+                if (now - (refreshed[key] ?: 0) < 60_000) return@async
                 try {
                     val position = client.resumePosition(entry.ref)
-                    if (client.account?.optJSONObject("activeProfile")?.optString("id") == profile) shelf.mergeRemote(entry, position)
-                } catch (error: Exception) { client.playbackEvent("visible_progress", (error as? ApiException)?.code ?: error.javaClass.simpleName) }
+                    if (client.account?.optJSONObject("activeProfile")?.optString("id") == profile) {
+                        shelf.mergeRemote(entry, position, profile); refreshed[key] = now
+                    }
+                } catch (error: kotlinx.coroutines.CancellationException) { throw error }
+                catch (error: Exception) { client.playbackEvent("visible_progress", (error as? ApiException)?.code ?: error.javaClass.simpleName) }
+              } }.awaitAll() }
             }
             persist()
         }
         revision++
     }
-    override suspend fun resumePosition(ref: String): Long = io { maxOf(shelf.position(ref), client.resumePosition(ref)) }
+    override suspend fun resumePosition(ref: String): Long = io {
+        val remote = client.resumePosition(ref)
+        if (shelf.pendingProgress(ref)) shelf.position(ref) else remote
+    }
+    override suspend fun resume(entry: Entry): Long = io {
+        val profile = shelf.profileKey()
+        val position = client.resumePosition(entry.ref)
+        if (shelf.profileKey() == profile) { shelf.mergeRemote(entry, position, profile); persist(); revision++ }
+        shelf.position(entry.ref)
+    }
     override suspend fun saveCloudEntry(entry: Entry): Boolean = io {
         val target = if (entry.episodeNumber > 0 && entry.seriesId.isNotBlank()) entry.copy(action = "show", ref = entry.seriesId) else entry
         val before = client.myList().any { it.ref == target.ref }
@@ -349,7 +369,8 @@ class AndroidBrowse(context: Context) : Browse {
     }
 
     override suspend fun plan(contentId: String, resume: Boolean, live: Boolean, title: String): Plan = io {
-        client.plan(contentId, resume, live, title, shelf.position(contentId))
+        val plan = client.plan(contentId, resume, live, title, shelf.position(contentId))
+        if (resume && !live && shelf.pendingProgress(contentId)) plan.copy(positionMs = shelf.position(contentId)) else plan
     }
 
     override fun toggleSave(entry: Entry): Boolean {
@@ -371,12 +392,16 @@ class AndroidBrowse(context: Context) : Browse {
 
     override fun checkpoint(plan: Plan, positionMs: Long, durationMs: Long, finished: Boolean, reason: String) {
         if (plan.preview || plan.live) return
-        shelf.note(Entry(plan.title, "", plan.image, "play", plan.contentId, durationMs = durationMs, seriesId = plan.seriesId, seasonNumber = plan.seasonNumber, episodeNumber = plan.episodeNumber), positionMs, finished)
+        shelf.note(Entry(plan.title, "", plan.image, "play", plan.contentId, durationMs = durationMs, seriesId = plan.seriesId, seasonNumber = plan.seasonNumber, episodeNumber = plan.episodeNumber), positionMs, finished, reason)
         persist(); revision++
         client.playbackEvent("progress_local", "event=$reason position_ms=$positionMs duration_ms=$durationMs finished=$finished")
         val profile = client.account?.optJSONObject("activeProfile")?.optString("id")
+        val shelfProfile = shelf.profileKey()
         if (client.signedIn && (positionMs > 0 || reason == "start")) client.beacon(plan.contentId, positionMs) { confirmed ->
-            background.launch { if (client.account?.optJSONObject("activeProfile")?.optString("id") == profile) { progressNotice = if (confirmed) "" else "Paramount+ progress save could not be confirmed. Your position is saved on this TV."; revision++ } }
+            background.launch { if (client.account?.optJSONObject("activeProfile")?.optString("id") == profile) {
+                if (confirmed) { shelf.acknowledgeProgress(plan.contentId, positionMs, shelfProfile); persist() }
+                progressNotice = if (confirmed) "" else "Paramount+ progress save could not be confirmed. Your position is saved on this TV."; revision++
+            } }
         }
     }
 
@@ -389,7 +414,7 @@ class AndroidBrowse(context: Context) : Browse {
                 listOf(Entry("Paramount+ continue watching was not recognized", error.code, "", "none"))
             } else emptyList()
         }
-        val rows = (local + remote).distinctBy { it.ref.ifBlank { it.title } }
+        val rows = (local + remote.filter { !shelf.viewing(it.ref, it.durationMs).completed }).distinctBy { it.ref.ifBlank { it.title } }
         return rows.ifEmpty { listOf(Entry("Nothing in progress", "Playback you start is listed here", "", "none")) }
     }
 

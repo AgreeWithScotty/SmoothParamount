@@ -576,7 +576,7 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
                     return@enqueueProgress
                 }
                 val saved = resumePosition(contentId, "progress_confirm_read")
-                val confirmed = saved >= (positionMs - 15_000).coerceAtLeast(0)
+                val confirmed = kotlin.math.abs(saved - positionMs) <= 15_000
                 note("progress_confirm", if (confirmed) "confirmed" else "not_yet_visible", 200)
                 onResult(confirmed)
             } catch (error: Exception) {

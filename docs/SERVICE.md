@@ -111,7 +111,7 @@ Sign-in is required before a session is requested.
 
 For a live channel, an `https` `tokenDetails.playback_url` on the DMA row referenced by the channel is used as the manifest with no Widevine license, because that is the regional URL the channels call returned. It is kept in memory for the playback request and is not written into the row, the shelf, or diagnostics.
 
-Resume asks `video/streams.json` for `mediaTime` (seconds) and seeks there. If that call fails, the on-device position is used and the failure is logged. “Play” from the inspector starts at 0. “Resume” uses the service position.
+Resume asks `video/streams.json` for `mediaTime` (seconds) and seeks there. If that call fails, the on-device position is used and the failure is logged. “Play” from the inspector starts at 0. “Resume” uses the fresh service position unless a local checkpoint is still awaiting cloud confirmation. Completion and prior watched marks remain encrypted per profile.
 
 After real playback advances, the app writes the position locally and sends the playhead beacon with `contentid`, `userid`, `profileid`, and `medtime` in seconds. A beacon failure is logged and does not rewind the local mark. Live playback is not written as a resume point.
 

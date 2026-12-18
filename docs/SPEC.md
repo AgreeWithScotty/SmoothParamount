@@ -1,6 +1,6 @@
-# Smooth Paramount 0.7.1
+# Smooth Paramount 0.8.0
 
-Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.7.1-back-navigation` (versionCode 13).
+Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.8.0-remote-episodes` (versionCode 14).
 
 ## Design
 
@@ -73,13 +73,13 @@ onn 4K (Google TV) keys this app handles:
 
 | Key | Action |
 |---|---|
-| `DPAD_UP` / `DPAD_DOWN` | On the masthead, Down enters the spread and Up stays. In the grid, move one row. |
+| `DPAD_UP` / `DPAD_DOWN` | On the masthead, Down enters content and Up stays. In the grid, move one row per repeat; Down stays on a final row. |
 | `DPAD_LEFT` / `DPAD_RIGHT` | On the masthead, the previous or next section. In the grid, move one column. No wrap. |
 | `DPAD_CENTER`, `ENTER`, `NUMPAD_ENTER` | Activate the focused item. |
 | `BACK` | Keyboard/active overlay first; player returns to its caller; nested pages pop their actual parent whether list or menu has focus. Root list -> menu; non-Home root menu -> Home root; Home root -> finish. Forms, PIN and authentication cancel to their caller. No exit gate. System Back dispatch and a 40ms duplicate guard prevent one event popping two destinations. |
 | `MEDIA_PLAY_PAUSE`, `MEDIA_PLAY` | In the player, toggle play. On a playable row, start playback (resume when a position exists and the row is not live). |
 | `MEDIA_PAUSE` | Pause. |
-| `MEDIA_FAST_FORWARD` / `MEDIA_REWIND` | Seek exactly 15 seconds per event, preserving pause state. Ignored for live. |
+| `MEDIA_FAST_FORWARD` / `MEDIA_REWIND` | Single press seeks 15 seconds; held scrubbing increases the step with repeat throttling. Pause is preserved. Ignored for live. |
 | `SEARCH` | Open Search and focus the list. |
 | `CHANNEL_UP` / `CHANNEL_DOWN` | Previous or next row while the Live list or a listings list is focused. |
 | `HOME` | Not handled. Google TV leaves the app. |
@@ -107,3 +107,7 @@ Welcome offers activation, email sign-in, catalog browsing, account creation and
 Account includes profile management, subscription details, signed-in devices, account reconnection and confirmed sign-out. Help explains provider billing/device-security flows. Settings include autoplay, default subtitles and viewing history. History retains completed marks and supports confirmed clearing on this TV.
 
 Completion controls offer the actual next available episode, Replay and Return. A 15-second automatic-playback countdown appears when enabled; any remote input cancels it. Episode order and next seasons come from provider episode numbers and returned season availability. The player attaches its secure surface before DRM preparation, preserves local positions through retries and retains normal provider output-protection requirements.
+
+## Remote and episode completion in 0.8.0
+
+[REMOTE_AND_EPISODES.md](REMOTE_AND_EPISODES.md) maps every current screen and remote control to Android TV guidance, including text entry, focus borders, visible navigation, media keys, track-picker scrolling, held scrubbing, validated next-season continuation and retained watched/current progress. This version keeps the 0.7.1 Back contract.

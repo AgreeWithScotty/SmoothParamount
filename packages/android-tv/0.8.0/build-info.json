@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-18",
+  "version": "0.8.0-remote-episodes",
+  "version_code": 14,
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "build_task": ":app:assembleRelease",
+  "signing_certificate_sha256": "a3e97e6e82c6bd02001e76c7870621deae54618f5a504cb5ee44e085ee969bf8",
+  "checksums": {
+    "SmoothParamount-0.8.0-remote-episodes.apk": "5bb18d0b56a2a602ebfdf360b62b98b121da6dfac236a19c422f524fb7302d69",
+    "SmoothParamount-0.8.0-remote-episodes-source.zip": "35307a3f1c5e8858c58542cd805001d367aaaae6838ba045b06bbb81babdc092"
+  },
+  "upload_branches": [
+    "main",
+    "testing"
+  ],
+  "behavior_documentation": "docs/REMOTE_AND_EPISODES.md",
+  "changes": [
+    "predictable D-pad steps, grid edges and visible scrolling navigation",
+    "visible focus and scrolling across forms, actions and track lists",
+    "standard media keys through track selection and held scrubbing",
+    "actual next-episode and next-season context with per-playback state",
+    "cancellable autoplay with queue retry and end states",
+    "per-profile watched/rewatch status, current episode, elapsed and remaining time",
+    "visible provider-progress refresh and retained pending local positions"
+  ]
+}

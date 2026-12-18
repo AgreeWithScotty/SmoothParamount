@@ -1,8 +1,8 @@
 # Smooth Paramount — Android TV
 
-Version **0.7.1-back-navigation** is the US Paramount+ client in Kotlin and Jetpack Compose for TV. It uses native Media3 playback and the ONN D-pad. No WebView, browser playback, or official-app handoff is used.
+Version **0.8.0-remote-episodes** is the US Paramount+ client in Kotlin and Jetpack Compose for TV. It uses native Media3 playback and the ONN D-pad. No WebView, browser playback, or official-app handoff is used.
 
-Install the APK in [packages/android-tv/0.7.1](../../packages/android-tv/0.7.1/). The application ID remains `com.agreewithscotty.smoothparamount`. This build uses the original local private-preview signing key. The Cursor-built 0.4.2/0.4.3 debug certificate differs; those installations need a fresh install and sign-in. Later builds using the private-preview key can update this build in place.
+Install the APK in [packages/android-tv/0.8.0](../../packages/android-tv/0.8.0/). The application ID remains `com.agreewithscotty.smoothparamount`. This build uses the original local private-preview signing key. The Cursor-built 0.4.2/0.4.3 debug certificate differs; those installations need a fresh install and sign-in. Later builds using the private-preview key can update this build in place.
 
 Activation-code and email sign-in call Paramount+ directly. Account status must return an authenticated profile before login is accepted. The activation code is shown only on the TV; use paramountplus.com/androidtv on your own device. Passwords and activation codes are never saved. Cookies, the local per-profile saved list and viewing history use Android Keystore AES-GCM storage.
 
@@ -41,3 +41,9 @@ Native watchlist reads paginate; additions use movieContentId, showId or channel
 ## Back navigation in 0.7.1
 
 Back from a category, series, season or guide pops its actual parent even when the top menu has focus. In-memory destination snapshots restore the loaded items, pagination, selection, status, query and viewport immediately. Request generations prevent late network results from replacing a restored page. Root content returns focus to the top menu, a non-Home root returns to Home, and Home exits without a double-Back gate. Optional profile/sign-in screens return to their callers; PIN/forms cancel local work; nested delete confirmation returns to the editor. The keyboard dismisses before screen navigation. See the [screen-by-screen map and documentation sources](../../docs/BACK_NAVIGATION.md).
+
+## Remote navigation and episode viewing in 0.8.0
+
+All D-pad repeats move one step, the menu scrolls to every section, the final grid row stays put on Down, and vertical title actions no longer treat Left as Back. Focus borders and scrolling cover native choices and long track lists. The keyboard owns text navigation while visible. Standard media controls also work inside the track picker, and held seeking accelerates while preserving pause state.
+
+Next-episode resolution validates actual series/season membership, walks returned pages and carries the new season context into playback. Every episode gets fresh player state and a unique MediaSession. Autoplay uses a cancellable countdown and explicit retry/end-of-series states. Episode/movie cards show watched/current progress, percentage and time left; series cards show the current or last-watched episode. Per-profile completion survives later pause/stop callbacks, and rewatches retain the previous watched mark. Visible cards refresh provider position in batches. Unknown history/duration is not invented. See [the full behavior and documentation map](../../docs/REMOTE_AND_EPISODES.md).

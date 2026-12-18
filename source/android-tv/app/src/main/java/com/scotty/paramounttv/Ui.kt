@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
@@ -54,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -70,6 +72,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -84,6 +87,7 @@ import com.scotty.paramounttv.catalog.Entry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.collectLatest
 
 private val Ink = Color(0xFF080B13)
 private val Accent = Color(0xFF5C9CFF)
@@ -125,12 +129,6 @@ fun TvApp(browse: Browse) {
     val model = remember { AppModel(browse, scope, { (context as? android.app.Activity)?.finish() }).also { it.prime() } }
     ReportActions(model)
     LaunchedEffect(Unit) { model.start() }
-    LaunchedEffect(model.gate, model.selected()?.ref, model.pageKind, model.player) {
-        if (model.gate == Gate.App && model.player == null) {
-            kotlinx.coroutines.delay(700)
-            model.browse.refreshViewing(model.rows.drop(model.listIndex).take(6))
-        }
-    }
     DisposableEffect(model) { onDispose { browse.cancelAuthentication() } }
     val rootFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -148,7 +146,7 @@ fun TvApp(browse: Browse) {
     LaunchedEffect(model.gate, model.player, model.keyboard, model.pane, model.listIndex) {
         val query = model.pane == Pane.List && model.selected()?.action == "query"
         val typing = model.keyboard > 0 && (model.gate == Gate.Password || model.gate == Gate.Pin || model.gate == Gate.Form || query)
-        if (model.player == null && !typing && !query) rootFocus.requestFocus()
+        if (model.player == null && !typing) rootFocus.requestFocus()
     }
     MaterialTheme {
         Box(
@@ -156,11 +154,12 @@ fun TvApp(browse: Browse) {
                 .onPreviewKeyEvent { event ->
                     if (event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK) false
                     else if (model.player != null) false
+                    else if (imeVisible) false
                     else model.remoteKey(event.nativeKeyEvent, event.key)
                 },
         ) {
             when {
-                model.player != null -> PlayerScreen(model)
+                model.player != null -> key(model.playbackRevision) { PlayerScreen(model) }
                 model.gate == Gate.App -> Magazine(model)
                 model.gate == Gate.Profiles -> ChoiceList(model, "Who’s watching", model.rows)
                 model.gate == Gate.Code -> CodeScreen(model)
@@ -175,11 +174,11 @@ fun TvApp(browse: Browse) {
 
 @Composable
 private fun Welcome(model: AppModel) {
-    Column(Modifier.fillMaxSize().padding(48.dp, 28.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(48.dp, 28.dp)) {
         Image(painterResource(R.drawable.paramount_tv_banner), "Smooth Paramount+", Modifier.width(350.dp).height(140.dp), contentScale = ContentScale.Fit)
         listOf("Activation code", "Email and password", "Browse the catalog", "Create account", "Reset password").forEachIndexed { index, label ->
             val selected = model.gateIndex == index
-            Type(label, tileType.copy(fontSize = 26.sp, color = if (selected) Accent else Paper), Modifier.padding(vertical = 12.dp).testTag(if (selected) "welcome-selected" else "welcome-$index"))
+            RemoteChoice(label, selected, Modifier.testTag(if (selected) "welcome-selected" else "welcome-$index"))
         }
         if (model.message.isNotEmpty()) Type(model.message, meta.copy(color = Color(0xFFFF8A80)), Modifier.padding(top = 8.dp))
     }
@@ -195,7 +194,7 @@ private fun AccountForm(model: AppModel) {
             requesters[model.gateIndex].requestFocus(); keyboard?.show()
         } else keyboard?.hide()
     }
-    Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(36.dp)) {
+    Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(48.dp, 28.dp)) {
         Type(form.title.uppercase(), mast.copy(fontSize = 30.sp))
         Type(form.description, meta, Modifier.padding(top = 12.dp, bottom = 16.dp).fillMaxWidth(0.85f))
         form.fields.forEachIndexed { index, field ->
@@ -205,14 +204,14 @@ private fun AccountForm(model: AppModel) {
             Column(Modifier.bringIntoViewRequester(reveal).padding(bottom = 6.dp)) {
                 Type(field.label, meta.copy(color = if (selected) Accent else Muted))
                 if (field.options.isEmpty()) Field(form.values[field.key].orEmpty(), { if (!form.busy) form.values[field.key] = if (field.key == "pin") it.filter(Char::isDigit).take(4) else it }, field.label, selected, requesters[index], when { field.secret -> KeyboardType.Password; field.key == "email" -> KeyboardType.Email; field.key == "zip" -> KeyboardType.Number; else -> KeyboardType.Text }, field.secret)
-                else Type("‹  ${form.values[field.key].orEmpty()}  ›", tileType.copy(color = if (selected) Accent else Paper), Modifier.padding(vertical = 10.dp))
+                else RemoteChoice("‹  ${form.values[field.key].orEmpty()}  ›", selected)
             }
         }
         listOf(form.submit, "Cancel").forEachIndexed { index, label ->
             val selected = model.gateIndex == form.fields.size + index
             val reveal = remember { BringIntoViewRequester() }
             LaunchedEffect(selected) { if (selected) reveal.bringIntoView() }
-            Type(label, tileType.copy(color = if (selected) Accent else Paper), Modifier.bringIntoViewRequester(reveal).padding(vertical = 12.dp))
+            RemoteChoice(label, selected, Modifier.bringIntoViewRequester(reveal))
         }
         if (form.notice.isNotBlank()) Type(form.notice, meta, Modifier.padding(top = 12.dp))
     }
@@ -241,12 +240,12 @@ private fun CoverTile(title: String, line: String, selected: Boolean, modifier: 
 
 @Composable
 private fun CodeScreen(model: AppModel) {
-    Column(Modifier.fillMaxSize().padding(48.dp, 28.dp), verticalArrangement = Arrangement.Center) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(48.dp, 28.dp)) {
         Type("SIGN IN", mast)
         Type("Open paramountplus.com/androidtv and enter this code.", meta, Modifier.padding(top = 12.dp))
         Type(model.code.ifBlank { if (model.message.isBlank()) "Requesting a code" else "Get a new code to try again" }, mast.copy(color = Accent, fontSize = if (model.code.isBlank()) 28.sp else 64.sp), Modifier.padding(vertical = 16.dp).testTag("code-value"))
         listOf("Check now", "Cancel", "Get a new code").forEachIndexed { index, label ->
-            Type(label, tileType.copy(color = if (model.gateIndex == index) Accent else Paper), Modifier.padding(top = 8.dp).testTag(if (model.gateIndex == index) "welcome-selected" else "activation-$index"))
+            RemoteChoice(label, model.gateIndex == index, Modifier.testTag(if (model.gateIndex == index) "welcome-selected" else "activation-$index"))
         }
         if (model.message.isNotEmpty()) Type(model.message, meta.copy(color = Color(0xFFFF8A80)), Modifier.padding(top = 12.dp))
     }
@@ -275,8 +274,8 @@ private fun PasswordScreen(model: AppModel) {
         Type("EMAIL", mast)
         Field(email, { email = it }, "Email", model.gateIndex == 0, emailFocus, KeyboardType.Email, false)
         Field(password, { password = it }, "Password", model.gateIndex == 1, passwordFocus, KeyboardType.Password, true)
-        Type("Sign in", tileType.copy(color = if (model.gateIndex == 2) Accent else Paper), Modifier.padding(top = 16.dp).testTag(if (model.gateIndex == 2) "welcome-selected" else "sign-in"))
-        Type("Cancel", tileType.copy(color = if (model.gateIndex == 3) Accent else Paper), Modifier.padding(top = 10.dp))
+        RemoteChoice("Sign in", model.gateIndex == 2, Modifier.testTag(if (model.gateIndex == 2) "welcome-selected" else "sign-in"))
+        RemoteChoice("Cancel", model.gateIndex == 3)
         if (model.message.isNotEmpty()) Type(model.message, meta.copy(color = Color(0xFFFF8A80)), Modifier.padding(top = 12.dp))
     }
 }
@@ -326,8 +325,8 @@ private fun PinScreen(model: AppModel) {
         Type("PROFILE PIN", mast)
         Type("Paramount+ requires your parental-control PIN to switch profiles.", meta, Modifier.padding(vertical = 16.dp))
         Field(pin, { pin = it.filter(Char::isDigit).take(4) }, "PIN", model.gateIndex == 0, focus, KeyboardType.NumberPassword, true)
-        Type("Verify PIN", tileType.copy(color = if (model.gateIndex == 1) Accent else Paper), Modifier.padding(top = 18.dp))
-        Type("Cancel", tileType.copy(color = if (model.gateIndex == 2) Accent else Paper), Modifier.padding(top = 18.dp))
+        RemoteChoice("Verify PIN", model.gateIndex == 1)
+        RemoteChoice("Cancel", model.gateIndex == 2)
         if (model.message.isNotBlank()) Type(model.message, meta, Modifier.padding(top = 18.dp))
     }
 }
@@ -335,7 +334,7 @@ private fun PinScreen(model: AppModel) {
 @Composable
 private fun Magazine(model: AppModel) {
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 14.dp)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 24.dp)) {
             Masthead(model)
             Row(Modifier.fillMaxWidth().height(30.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -361,16 +360,20 @@ private fun Details(model: AppModel) {
     Box(Modifier.fillMaxSize().background(Ink).testTag("screen-details")) {
         val image = entry.backdrop.ifBlank { entry.image }
         if (image.isNotEmpty()) Still(image, Modifier.align(Alignment.CenterEnd).fillMaxWidth(0.58f).fillMaxSize(), ContentScale.Fit)
-        Column(Modifier.fillMaxWidth(0.43f).fillMaxSize().background(Color.Black).verticalScroll(rememberScrollState()).padding(28.dp)) {
+        Column(Modifier.fillMaxWidth(0.43f).fillMaxSize().background(Color.Black).verticalScroll(rememberScrollState()).padding(48.dp, 28.dp)) {
             if (entry.logo.isNotEmpty()) Still(entry.logo, Modifier.fillMaxWidth().height(58.dp), ContentScale.Fit)
             else Type(entry.title, mast.copy(fontSize = 26.sp))
             Type(entry.detail, meta, Modifier.padding(top = 12.dp, bottom = 24.dp))
             Type(model.browse.viewing(entry).label, meta.copy(color = Muted))
+            model.browse.seriesCurrent(entry)?.let { current ->
+                Type("${if (model.browse.viewing(current).completed) "Last watched" else "Continue"}: ${episodeLabel(current)}", meta.copy(color = Accent), Modifier.padding(top = 8.dp))
+                Type(model.browse.viewing(current).label, meta.copy(color = Muted))
+            }
             model.actionsFor(entry).forEachIndexed { index, action ->
                 val selected = model.inspector == index
                 val reveal = remember { BringIntoViewRequester() }
                 LaunchedEffect(selected) { if (selected) reveal.bringIntoView() }
-                Type(action, tileType.copy(color = if (selected) Accent else Paper), Modifier.bringIntoViewRequester(reveal).padding(vertical = 10.dp).testTag(if (selected) "selected-row" else "detail-$index"))
+                Type(action, tileType.copy(color = if (selected) Accent else Paper), Modifier.bringIntoViewRequester(reveal).fillMaxWidth().padding(vertical = 3.dp).background(if (selected) Color(0xFF12233D) else Color.Transparent).border(if (selected) 1.dp else 0.dp, Accent).padding(10.dp).testTag(if (selected) "selected-row" else "detail-$index"))
             }
             Type("Back to return", meta.copy(color = Muted), Modifier.padding(top = 12.dp))
             if (model.status.isNotEmpty()) Type(model.status, meta, Modifier.padding(top = 8.dp))
@@ -380,11 +383,18 @@ private fun Details(model: AppModel) {
 
 @Composable
 private fun Masthead(model: AppModel) {
-    Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Section.entries.forEachIndexed { index, section ->
+    val state = rememberLazyListState()
+    LaunchedEffect(model.spine) {
+        val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == model.spine }
+        if (item == null || item.offset < state.layoutInfo.viewportStartOffset || item.offset + item.size > state.layoutInfo.viewportEndOffset)
+            state.animateScrollToItem(model.spine)
+    }
+    LazyRow(state = state, modifier = Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        items(Section.entries.size) { index ->
+            val section = Section.entries[index]
             val selected = model.spine == index
             val focused = selected && model.pane == Pane.Spine
-            Column(Modifier.clickable { model.chooseSection(index) }.padding(vertical = 4.dp)) {
+            Column(Modifier.focusProperties { canFocus = false }.clickable { model.chooseSection(index) }.padding(vertical = 4.dp)) {
                 Type(section.label, navType.copy(fontSize = 14.sp, color = if (focused) Accent else if (selected) Paper else Muted), Modifier.testTag(if (focused) "selected-spine" else "spine-${section.name}"))
                 Box(Modifier.padding(top = 4.dp).height(2.dp).width(if (selected) 22.dp else 0.dp).background(if (focused) Accent else Paper))
             }
@@ -403,6 +413,9 @@ private fun Hero(model: AppModel) {
             Type(description, meta.copy(fontSize = 13.sp, color = Muted), Modifier.padding(top = 3.dp), maxLines = 1)
             val mark = model.browse.viewing(entry)
             if (mark.known) Type(mark.label, meta.copy(fontSize = 12.sp, color = Muted), maxLines = 1)
+            model.browse.seriesCurrent(entry)?.let { current ->
+                Type("${if (model.browse.viewing(current).completed) "Last watched" else "Continue"}: ${episodeLabel(current)} · ${model.browse.viewing(current).shortLabel}", meta.copy(fontSize = 12.sp, color = Accent), maxLines = 1)
+            }
         }
         if (entry.logo.isNotBlank()) Still(entry.logo, Modifier.width(130.dp).height(44.dp).align(Alignment.CenterVertically), ContentScale.Fit)
         PreviewPanel(model, entry, Modifier.width(122.dp).fillMaxHeight().clip(RoundedCornerShape(4.dp))) {
@@ -423,15 +436,23 @@ private fun Spread(model: AppModel, modifier: Modifier) {
             snapshotFlow { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }
                 .collect { (index, offset) -> model.rememberScroll(pageId, index, offset) }
         }
+        LaunchedEffect(state, pageId, model.rows, model.player, model.gate) {
+            snapshotFlow { state.layoutInfo.visibleItemsInfo.map { it.index } }.collectLatest { indices ->
+                if (model.gate == Gate.App && model.player == null) {
+                    kotlinx.coroutines.delay(600)
+                    model.browse.refreshViewing(indices.mapNotNull { model.rows.getOrNull(it) })
+                }
+            }
+        }
         LaunchedEffect(model.menuFocusRevision) {
             if (model.pane == Pane.Spine && model.menuFocusRevision > 0) state.scrollToItem(0)
         }
-        LaunchedEffect(model.listIndex, model.pane) {
+        LaunchedEffect(model.listIndex, model.pane, model.keyboard) {
             if (model.pane == Pane.List) {
                 val visible = state.layoutInfo.visibleItemsInfo
                 if (visible.none { it.index == model.listIndex }) state.scrollToItem(model.listIndex.coerceAtLeast(0))
             }
-            if (model.pane == Pane.List && model.selected()?.action == "query") {
+            if (model.pane == Pane.List && model.selected()?.action == "query" && model.keyboard > 0) {
                 field.requestFocus(); if (model.keyboard > 0) keyboard?.show()
             }
         }
@@ -448,6 +469,14 @@ private fun Spread(model: AppModel, modifier: Modifier) {
         LaunchedEffect(state, pageId) {
             snapshotFlow { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }
                 .collect { (index, offset) -> model.rememberScroll(pageId, index, offset) }
+        }
+        LaunchedEffect(state, pageId, model.rows, model.player, model.gate) {
+            snapshotFlow { state.layoutInfo.visibleItemsInfo.map { it.index } }.collectLatest { indices ->
+                if (model.gate == Gate.App && model.player == null) {
+                    kotlinx.coroutines.delay(600)
+                    model.browse.refreshViewing(indices.mapNotNull { model.rows.getOrNull(it) })
+                }
+            }
         }
         LaunchedEffect(model.menuFocusRevision) {
             if (model.pane == Pane.Spine && model.menuFocusRevision > 0) state.scrollToItem(0)
@@ -485,7 +514,7 @@ private fun MenuRow(model: AppModel, index: Int, field: FocusRequester) {
     val entry = model.rows[index]
     val selected = model.pane == Pane.List && model.listIndex == index
     val shape = RoundedCornerShape(5.dp)
-    Row(Modifier.fillMaxWidth().height(57.dp).background(if (selected) Color(0xFF18335D) else Tile, shape).border(if (selected) 1.5.dp else 0.dp, Accent, shape).clickable { model.chooseRow(index) }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().height(57.dp).background(if (selected) Color(0xFF18335D) else Tile, shape).border(if (selected) 1.5.dp else 0.dp, Accent, shape).focusProperties { canFocus = false }.clickable { model.chooseRow(index) }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (entry.action == "query") {
             BasicTextField(value = model.query, onValueChange = { model.query = it }, singleLine = true, textStyle = tileType.copy(fontSize = 18.sp), cursorBrush = SolidColor(Accent), modifier = Modifier.weight(1f).focusRequester(field).testTag("search-field"), decorationBox = { inner -> if (model.query.isEmpty()) Type("Search titles", meta.copy(color = Muted)); inner() })
         } else {
@@ -506,19 +535,39 @@ private fun CatalogCard(model: AppModel, index: Int, height: Dp) {
     val shape = RoundedCornerShape(5.dp)
     val savedId = if (entry.episodeNumber > 0 && entry.seriesId.isNotBlank()) entry.seriesId else entry.ref
     val saved = model.browse.isSaved(savedId)
-    Column(Modifier.fillMaxWidth().height(height).background(Tile, shape).border(if (selected) 2.dp else 0.5.dp, if (selected) Accent else Color(0xFF223047), shape).clip(shape).clickable { model.chooseRow(index) }.semantics(mergeDescendants = true) {}.testTag(if (selected) "selected-row" else "row-$index")) {
+    val current = model.browse.seriesCurrent(entry)
+    val progress = model.browse.viewing(current ?: entry)
+    val playable = entry.action == "play" && entry.extra != "live"
+    Column(Modifier.fillMaxWidth().height(height).background(Tile, shape).border(if (selected) 2.dp else 0.5.dp, if (selected) Accent else Color(0xFF223047), shape).clip(shape).focusProperties { canFocus = false }.clickable { model.chooseRow(index) }.semantics(mergeDescendants = true) {}.testTag(if (selected) "selected-row" else "row-$index")) {
         Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black)) {
             if (image.isNotBlank()) Still(image, Modifier.fillMaxSize(), ContentScale.Fit)
             else Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF17294B), Tile)))) {
                 Type(if (entry.action == "retry") "↻" else if (entry.action == "group" || entry.action == "movies") "▦" else "+", tileType.copy(fontSize = 28.sp, color = Muted), Modifier.align(Alignment.Center))
             }
             if (saved) Type("✓", meta.copy(fontSize = 13.sp, color = Paper), Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color(0xD0162949), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
-            val progress = model.browse.viewing(entry)
+            val badge = if (current != null) "${if (progress.completed) "Last watched" else "Continue"} · S${current.seasonNumber} E${current.episodeNumber}" else if (playable) progress.badge else ""
+            if (badge.isNotBlank()) Type(badge, meta.copy(fontSize = 10.sp, color = if (progress.completed || progress.watchedBefore) Color(0xFFBCE9CE) else Paper), Modifier.align(Alignment.TopStart).padding(4.dp).background(Color(0xE008101E), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 2.dp), maxLines = 1)
             if (progress.known && progress.durationMs > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress.fraction).height(3.dp).background(Accent))
         }
-        Type(entry.title, tileType.copy(fontSize = 14.sp, color = if (selected) Paper else Color(0xFFDCE5F5)), Modifier.fillMaxWidth().height(24.dp).padding(horizontal = 7.dp, vertical = 3.dp), maxLines = 1)
+        val title = if (entry.episodeNumber > 0) "S${entry.seasonNumber} E${entry.episodeNumber} · ${entry.title}" else entry.title
+        Type(title, tileType.copy(fontSize = 14.sp, color = if (selected) Paper else Color(0xFFDCE5F5)), Modifier.fillMaxWidth().height(24.dp).padding(horizontal = 7.dp, vertical = 3.dp), maxLines = 1)
+        if (playable || current != null) Type(progress.shortLabel, meta.copy(fontSize = 11.sp, color = if (progress.completed) Color(0xFFBCE9CE) else Muted), Modifier.fillMaxWidth().height(18.dp).padding(horizontal = 7.dp), maxLines = 1)
     }
 }
+
+@Composable
+private fun RemoteChoice(label: String, focused: Boolean, modifier: Modifier = Modifier) {
+    val reveal = remember { BringIntoViewRequester() }
+    LaunchedEffect(focused) { if (focused) reveal.bringIntoView() }
+    Type(label, tileType.copy(color = if (focused) Accent else Paper),
+        modifier.bringIntoViewRequester(reveal).fillMaxWidth().padding(vertical = 3.dp)
+            .background(if (focused) Color(0xFF12233D) else Color.Transparent)
+            .border(if (focused) 1.dp else 0.dp, Accent).padding(9.dp)
+            .semantics { selected = focused })
+}
+
+private fun episodeLabel(entry: com.scotty.paramounttv.catalog.Entry): String =
+    if (entry.episodeNumber > 0) "S${entry.seasonNumber} E${entry.episodeNumber} · ${entry.title}" else entry.title
 
 @Composable
 private fun Still(url: String, modifier: Modifier, scale: ContentScale) {

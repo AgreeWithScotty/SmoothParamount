@@ -59,6 +59,9 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     var query by mutableStateOf("")
     var player by mutableStateOf<Plan?>(null)
     var playerBack: (() -> Unit)? = null
+    var playbackRevision by mutableIntStateOf(0)
+        private set
+    private var detailEntry by mutableStateOf<Entry?>(null)
     var inspector by mutableIntStateOf(0)
     var keyboard by mutableIntStateOf(0)
     var submitTick by mutableIntStateOf(0)
@@ -71,6 +74,10 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     private var profileRevision = 0
     var nextEpisode by mutableStateOf<Entry?>(null)
         private set
+    var nextEpisodeState by mutableStateOf("")
+        private set
+    private var nextEpisodeLoad: Load? = null
+    private var nextEpisodeRows: List<Entry> = emptyList()
     private var playbackEntry: Entry? = null
     private var playbackLoad: Load? = null
     private var nextEpisodeJob: Job? = null
@@ -79,6 +86,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     private var okHeld: Job? = null
     private var longOk = false
     private var okPressEligible = false
+    private var okDown = false
     private val resumePoints = androidx.compose.runtime.mutableStateMapOf<String, Long>()
     private val resumeFailures = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
     private val resumeChecking = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
@@ -154,6 +162,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         if (ok && player == null) {
             if (BuildConfig.DEBUG) android.util.Log.i("SmoothKeys", "ok action=${event.action} repeat=${event.repeatCount} elapsed=${event.eventTime - event.downTime} gate=$gate pane=$pane kind=${selected()?.action} held=$longOk")
             if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                okDown = true
                 longOk = false
                 okPressEligible = gate == Gate.App && pane == Pane.List && selected()?.action in listOf("play", "show")
                 okHeld?.cancel()
@@ -162,6 +171,8 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
                 }
             } else if (event.action == android.view.KeyEvent.ACTION_UP) {
                 okHeld?.cancel()
+                if (!okDown || event.isCanceled) { okDown = false; return true }
+                okDown = false
                 if (!longOk && okPressEligible && event.eventTime - event.downTime >= 500) { longOk = true; openDetails() }
                 if (!longOk) activate()
                 longOk = false
@@ -169,16 +180,15 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             return true
         }
         if (event.action != android.view.KeyEvent.ACTION_DOWN) return false
-        okHeld?.cancel()
+        okHeld?.cancel(); okDown = false
         return onKey(key, event.repeatCount)
     }
 
     fun onKey(key: Key, repeat: Int): Boolean {
         if (player != null) return false
-        val jump = if (repeat >= 4) 6 else 1
         return when (key) {
-            Key.DirectionDown -> { move(jump); true }
-            Key.DirectionUp -> { move(-jump); true }
+            Key.DirectionDown -> { move(1); true }
+            Key.DirectionUp -> { move(-1); true }
             Key.DirectionLeft -> { left(); true }
             Key.DirectionRight -> { right(); true }
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { activate(); true }
@@ -195,7 +205,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         val now = SystemClock.elapsedRealtime()
         if (now - lastBack < 40) return
         lastBack = now
-        okHeld?.cancel(); okPressEligible = false; longOk = false
+        okHeld?.cancel(); okPressEligible = false; okDown = false; longOk = false
         if (player != null) { playerBack?.invoke() ?: run { player = null }; return }
         if (playbackJob?.isActive == true) { playbackJob?.cancel(); browse.cancel(); status = ""; return }
         when (gate) {
@@ -209,7 +219,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
                 showFrame()
             } else exit()
             Gate.App -> when {
-                pane == Pane.Inspector -> { pane = Pane.List; status = "" }
+                pane == Pane.Inspector -> { pane = Pane.List; detailEntry = null; status = "" }
                 stack.size > 1 -> {
                     stopLoads()
                     stack.removeAt(stack.lastIndex)
@@ -246,24 +256,27 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
 
     fun actionsFor(entry: Entry?): List<String> {
         if (entry == null) return emptyList()
-        if (resumeChecking[entry.ref] == true) return listOf("Checking progress", "Cancel")
+        if (resumeChecking[entry.ref] == true) return listOf("Cancel")
         val names = ArrayList<String>()
         val libraryId = if (entry.episodeNumber > 0 && entry.seriesId.isNotBlank()) entry.seriesId else playId(entry)
         val playable = entry.action == "play" || (entry.action == "guide" && entry.extra.isNotEmpty())
         if (playable) {
             val id = playId(entry)
-            val resume = maxOf(browse.progressOf(id), resumePoints[id] ?: 0) > 0
+            val completed = browse.viewing(entry).completed
+            val resume = !completed && (resumePoints[id] ?: browse.progressOf(id)) > 0
             if (entry.action != "guide" && entry.extra != "live" && resume) names.add("Resume")
-            names.add(if (entry.extra == "live" || entry.action == "guide") "Watch live" else if (resume || resumeFailures[id] == true) "Start over" else "Play")
+            names.add(if (entry.extra == "live" || entry.action == "guide") "Watch live" else if (completed) "Play again" else if (resume || resumeFailures[id] == true) "Start over" else "Play")
             if (resumeFailures[id] == true) names.add("Retry progress")
             names.add(if (browse.isSaved(libraryId)) "Remove from My List" else "Add to My List")
         }
         if (entry.action in OPENS) names.add("Open")
+        if (entry.action == "show" && browse.seriesCurrent(entry)?.let { !browse.viewing(it).completed } == true) names.add(0, "Resume episode")
         if (entry.action == "show") names.add(if (browse.isSaved(entry.ref)) "Remove from My List" else "Add to My List")
         return names
     }
 
-    fun selected(): Entry? = rows.getOrNull(if (gate == Gate.Profiles) gateIndex else listIndex)
+    fun selected(): Entry? = if (gate == Gate.App && pane == Pane.Inspector && detailEntry != null) detailEntry
+        else rows.getOrNull(if (gate == Gate.Profiles) gateIndex else listIndex)
 
     fun chooseSection(index: Int) {
         if (index !in Section.entries.indices || gate != Gate.App) return
@@ -320,6 +333,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             pane = Pane.Spine
             return
         }
+        if (step > 0 && !linearPage() && frame.index / gridColumns == rows.lastIndex / gridColumns) return
         val next = (frame.index + step).coerceIn(0, rows.lastIndex)
         stack[stack.lastIndex] = frame.copy(index = next)
         inspector = 0
@@ -348,7 +362,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         when (pane) {
             Pane.Spine -> moveSpine(-1)
             Pane.List -> nudge(com.scotty.paramounttv.catalog.Direction.Left)
-            Pane.Inspector -> pane = Pane.List
+            Pane.Inspector -> Unit
         }
     }
 
@@ -456,11 +470,15 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     private fun runAction(name: String) {
         val entry = selected() ?: return
         when (name) {
-            "Cancel" -> { pane = Pane.List; status = "" }
+            "Cancel" -> { pane = Pane.List; detailEntry = null; status = "" }
             "Open" -> open(entry)
-            "Play", "Start over" -> play(playId(entry), false, entry.title, resume = false)
+            "Play", "Play again", "Start over" -> play(playId(entry), false, entry.title, resume = false)
             "Watch live" -> play(playId(entry), true, entry.title, resume = false)
             "Resume" -> play(playId(entry), false, entry.title, resume = true)
+            "Resume episode" -> browse.seriesCurrent(entry)?.let {
+                playbackLoad = null; detailEntry = it
+                play(it.ref, false, it.title, resume = true, source = it)
+            }
             "Retry progress" -> openDetails()
             "Remove from Paramount+ My List", "Save to Paramount+ My List", "Update Paramount+ My List", "Remove series from Paramount+ My List", "Save series to Paramount+ My List", "Update series in Paramount+ My List" -> save(entry, true)
             "Save", "Remove", "Save on this TV", "Remove from this TV", "Add to My List", "Remove from My List" -> {
@@ -486,20 +504,22 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     }
 
     private fun openDetails() {
-        val entry = selected() ?: return
+        val entry = episodeContext(selected() ?: return)
+        detailEntry = entry
         pane = Pane.Inspector; inspector = 0
         if (entry.action != "play" || entry.extra == "live" || !browse.signedIn) return
         val profile = profileRevision
+        resumeChecking[entry.ref] = true
+        status = "Checking resume position"
         scope.launch {
-            resumeChecking[entry.ref] = true
-            status = "Checking resume position"
             try {
-                val point = browse.resumePosition(entry.ref)
+                val point = browse.resume(entry)
                 if (profile != profileRevision) return@launch
-                resumePoints[entry.ref] = maxOf(point, browse.progressOf(entry.ref))
+                resumePoints[entry.ref] = point
                 resumeFailures.remove(entry.ref)
                 if (pane == Pane.Inspector && selected()?.ref == entry.ref) status = ""
-            } catch (error: Exception) {
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) {
                 if (profile != profileRevision) return@launch
                 resumeFailures[entry.ref] = true
                 if (pane == Pane.Inspector && selected()?.ref == entry.ref) status = "Paramount+ progress could not be checked. Retry progress or use the saved position on this TV."
@@ -510,9 +530,17 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     }
 
     private fun playFocused(resume: Boolean) {
+        if (gate != Gate.App || pane == Pane.Spine) return
         val entry = selected() ?: return
-        if (entry.action == "play") openDetails()
+        if (entry.action == "play") play(entry.ref, entry.extra == "live", entry.title, resume && !browse.viewing(entry).completed)
         else if (entry.action == "guide" && entry.extra.isNotEmpty()) play(entry.extra, true, entry.title, false)
+        else if (entry.action == "show") {
+            val current = browse.seriesCurrent(entry)
+            if (current != null && !browse.viewing(current).completed) {
+                playbackLoad = null; detailEntry = current; pane = Pane.Inspector
+                play(current.ref, false, current.title, resume, current)
+            } else open(entry)
+        }
     }
 
     fun retryPlayback() {
@@ -523,10 +551,33 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
 
     fun playNextEpisode() {
         val next = nextEpisode ?: return
-        val index = rows.indexOfFirst { it.ref == next.ref }
-        if (index >= 0 && stack.isNotEmpty()) stack[stack.lastIndex] = stack.last().copy(index = index)
+        val load = nextEpisodeLoad
+        val seasonRows = nextEpisodeRows
+        if (load != null && pageKind == "episodes" && seasonRows.isNotEmpty()) {
+            val index = seasonRows.indexOfFirst { it.ref == next.ref }.coerceAtLeast(0)
+            val current = stack.last()
+            stack[stack.lastIndex] = if (current.load == load) current.copy(index = index, items = seasonRows, next = null)
+                else Frame(load, "Season ${load.extra}", index = index, items = seasonRows)
+            rows = seasonRows
+        }
+        playbackLoad = load
+        detailEntry = next; pane = Pane.Inspector; inspector = 0
         player = null
         play(next.ref, false, next.title, resume = false, source = next)
+    }
+
+    fun retryNextEpisode() {
+        val current = playbackEntry ?: return
+        nextEpisodeJob?.cancel()
+        val revision = playbackRevision
+        nextEpisodeState = "loading"
+        nextEpisodeJob = scope.launch { findNextEpisode(current, playbackLoad, revision) }
+    }
+
+    private fun episodeContext(entry: Entry, load: Load? = stack.lastOrNull()?.load?.takeIf { it.kind == "episodes" }): Entry {
+        if (entry.action != "play" || entry.extra == "live" || load == null) return entry
+        return entry.copy(seriesId = entry.seriesId.ifBlank { stack.lastOrNull { it.load.kind == "show" }?.load?.ref.orEmpty() },
+            seasonNumber = entry.seasonNumber.takeIf { it > 0 } ?: load.extra.toIntOrNull() ?: 0)
     }
 
     fun replay() {
@@ -542,13 +593,20 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         playbackJob = scope.launch {
             status = "Requesting playback"
             try {
-                val entry = source ?: selected()
+                val entry = (source ?: selected())?.let { episodeContext(it, if (source == null) stack.lastOrNull()?.load?.takeIf { frame -> frame.kind == "episodes" } else playbackLoad) }
                 playbackEntry = entry
                 if (source == null) playbackLoad = stack.lastOrNull()?.load?.takeIf { it.kind == "episodes" }
                 nextEpisode = null
-                player = browse.plan(contentId, resume, live, title).copy(image = entry?.image.orEmpty(), durationMs = entry?.durationMs ?: 0, seriesId = entry?.seriesId.orEmpty(), seasonNumber = entry?.seasonNumber ?: 0, episodeNumber = entry?.episodeNumber ?: 0)
+                nextEpisodeLoad = null; nextEpisodeRows = emptyList(); nextEpisodeState = ""
+                val plan = browse.plan(contentId, resume, live, title).copy(image = entry?.image.orEmpty(), durationMs = entry?.durationMs ?: 0, seriesId = entry?.seriesId.orEmpty(), seasonNumber = entry?.seasonNumber ?: 0, episodeNumber = entry?.episodeNumber ?: 0)
+                playbackRevision++
+                player = plan
                 status = ""
-                if (!live && entry != null) nextEpisodeJob = scope.launch { findNextEpisode(entry, playbackLoad) }
+                if (!live && entry != null && (entry.episodeNumber > 0 || entry.seasonNumber > 0 || playbackLoad != null)) {
+                    nextEpisodeState = "loading"
+                    val revision = playbackRevision
+                    nextEpisodeJob = scope.launch { findNextEpisode(entry, playbackLoad, revision) }
+                }
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) {
                 val code = (error as? ApiException)?.code ?: "PLAYBACK_FAILED"
@@ -562,30 +620,57 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         }
     }
 
-    private suspend fun findNextEpisode(current: Entry, knownLoad: Load?) {
+    private suspend fun findNextEpisode(current: Entry, knownLoad: Load?, revision: Int) {
         val id = current.ref
+        fun active() = player?.contentId == id && playbackRevision == revision
+        suspend fun seasonRows(load: Load, series: String): List<Entry> {
+            val episodes = ArrayList<Entry>()
+            val cursors = HashSet<Int>()
+            var page = browse.first(load)
+            repeat(80) {
+                if (!active()) throw CancellationException("Playback destination changed")
+                episodes += page.items.filter { it.action == "play" }.map {
+                    if (series.isNotBlank() && it.seriesId.isNotBlank() && it.seriesId != series)
+                        throw ApiException("next_episode", "EPISODE_SERIES_MISMATCH", 0)
+                    if (it.seasonNumber > 0 && load.extra.toIntOrNull()?.let { number -> number != it.seasonNumber } == true)
+                        throw ApiException("next_episode", "EPISODE_SEASON_MISMATCH", 0)
+                    it.copy(seriesId = it.seriesId.ifBlank { series }, seasonNumber = it.seasonNumber.takeIf { n -> n > 0 } ?: load.extra.toIntOrNull() ?: 0)
+                }
+                val cursor = page.next ?: return episodes.distinctBy { it.ref }
+                if (!cursors.add(cursor)) throw ApiException("next_episode", "PAGINATION_REPEAT", 0)
+                page = browse.more(load, cursor)
+            }
+            throw ApiException("next_episode", "PAGINATION_CAP", 0)
+        }
+        fun ready(next: Entry, load: Load, rows: List<Entry>) {
+            if (!active()) return
+            nextEpisode = next; nextEpisodeLoad = load; nextEpisodeRows = rows; nextEpisodeState = "ready"
+        }
         try {
             val series = current.seriesId.ifBlank { stack.lastOrNull { it.load.kind == "show" }?.load?.ref.orEmpty() }
             val seasons = if (series.isNotBlank()) browse.first(Load("show", series)).items.filter { it.action == "season" } else emptyList()
-            val load = knownLoad?.takeIf { current.seasonNumber <= 0 || it.extra.toIntOrNull() == current.seasonNumber } ?: seasons.firstOrNull { it.extra.toIntOrNull() == current.seasonNumber }?.let { Load("episodes", it.ref, it.extra) } ?: return
+            val load = knownLoad?.takeIf { current.seasonNumber <= 0 || it.extra.toIntOrNull() == current.seasonNumber } ?: seasons.firstOrNull { it.extra.toIntOrNull() == current.seasonNumber }?.let { Load("episodes", it.ref, it.extra) }
+                ?: throw ApiException("next_episode", "EPISODE_SEASON_NOT_RETURNED", 0)
+            if (!active()) return
             playbackLoad = load
-            var page = browse.first(load)
-            var pages = 0
-            val episodes = ArrayList<Entry>()
-            while (pages++ < 80 && player?.contentId == id) {
-                episodes += page.items.filter { it.action == "play" }
-                page = browse.more(load, page.next ?: break)
-            }
-            val numbered = episodes.firstOrNull { it.ref == id } ?: current
+            val episodes = seasonRows(load, series)
+            val numbered = episodes.firstOrNull { it.ref == id } ?: throw ApiException("next_episode", "CURRENT_EPISODE_NOT_IN_SEASON", 0)
+            if (series.isNotBlank() && numbered.seriesId.isNotBlank() && numbered.seriesId != series) throw ApiException("next_episode", "EPISODE_SERIES_MISMATCH", 0)
             val following = if (numbered.episodeNumber > 0) episodes.filter { it.episodeNumber > numbered.episodeNumber }.minByOrNull { it.episodeNumber }
                 else episodes.dropWhile { it.ref != id }.drop(1).firstOrNull()
-            if (following != null) { if (player?.contentId == id) nextEpisode = following; return }
-            val nextSeason = seasons.filter { (it.extra.toIntOrNull() ?: 0) > (load.extra.toIntOrNull() ?: 0) }.minByOrNull { it.extra.toIntOrNull() ?: Int.MAX_VALUE } ?: return
-            val nextLoad = Load("episodes", nextSeason.ref, nextSeason.extra)
-            val first = browse.first(nextLoad).items.filter { it.action == "play" }.minByOrNull { it.episodeNumber.takeIf { n -> n > 0 } ?: Int.MAX_VALUE }
-            if (player?.contentId == id) nextEpisode = first
+            if (following != null) { ready(following, load, episodes); return }
+            for (season in seasons.filter { (it.extra.toIntOrNull() ?: 0) > (load.extra.toIntOrNull() ?: 0) }.sortedBy { it.extra.toIntOrNull() }) {
+                val nextLoad = Load("episodes", season.ref, season.extra)
+                val rows = seasonRows(nextLoad, series)
+                val first = rows.minByOrNull { it.episodeNumber.takeIf { n -> n > 0 } ?: Int.MAX_VALUE } ?: continue
+                ready(first, nextLoad, rows); return
+            }
+            if (active()) nextEpisodeState = "end"
         } catch (error: CancellationException) { throw error }
-        catch (error: Exception) { browse.playbackEvent("next_episode", (error as? ApiException)?.code ?: "REQUEST_FAILED") }
+        catch (error: Exception) {
+            if (active()) nextEpisodeState = "failed"
+            browse.playbackEvent("next_episode", (error as? ApiException)?.code ?: "REQUEST_FAILED")
+        }
     }
 
     private fun submitSearch() {
@@ -690,9 +775,10 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         status = ""
         job = scope.launch {
             try {
-                val slice = if (current.load.kind == "search") {
+                val raw = if (current.load.kind == "search") {
                     com.scotty.paramounttv.catalog.Slice(searchRows(current.load.ref), null)
                 } else browse.first(current.load)
+                val slice = if (current.load.kind == "episodes") raw.copy(items = raw.items.map { episodeContext(it, current.load) }) else raw
                 if (!currentLoad(current.id, revision)) return@launch
                 rows = slice.items.ifEmpty { listOf(Entry("Nothing available here", "Choose another category or try again later.", action = "none")) }
                 val index = stack.last().index.coerceIn(0, (slice.items.size - 1).coerceAtLeast(0))
@@ -746,7 +832,8 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         val revision = loadRevision
         moreJob = scope.launch {
             try {
-                val slice = browse.more(load, cursor)
+                val raw = browse.more(load, cursor)
+                val slice = if (load.kind == "episodes") raw.copy(items = raw.items.map { episodeContext(it, load) }) else raw
                 if (!currentLoad(frame.id, revision)) return@launch
                 val seen = rows.map { it.action + ":" + it.ref + ":" + it.title }.toSet()
                 val extra = slice.items.filter { (it.action + ":" + it.ref + ":" + it.title) !in seen }
@@ -920,6 +1007,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         nextEpisodeJob?.cancel(); nextEpisodeJob = null
         memory.clear(); resumePoints.clear(); resumeFailures.clear(); resumeChecking.clear()
         nextEpisode = null; playbackEntry = null; playbackLoad = null
+        nextEpisodeState = ""; nextEpisodeLoad = null; nextEpisodeRows = emptyList(); detailEntry = null
     }
 
     private fun openForm(value: NativeForm) {

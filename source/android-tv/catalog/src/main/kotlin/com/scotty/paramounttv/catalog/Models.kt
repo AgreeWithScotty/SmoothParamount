@@ -19,14 +19,37 @@ data class Entry(
     val episodeNumber: Int = 0,
 )
 
-data class Viewing(val positionMs: Long = 0, val durationMs: Long = 0, val completed: Boolean = false, val known: Boolean = false) {
-    val fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+data class Viewing(val positionMs: Long = 0, val durationMs: Long = 0, val completed: Boolean = false, val known: Boolean = false, val watchedBefore: Boolean = completed) {
+    val fraction: Float get() = if (completed) 1f else if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val badge: String get() = when {
+        completed -> "✓ Watched"
+        watchedBefore -> "✓ Watched · replay"
+        known && positionMs > 0 -> "In progress"
+        known -> "Unwatched"
+        else -> ""
+    }
+    val remainingMs: Long get() = (durationMs - positionMs).coerceAtLeast(0)
+    val shortLabel: String get() = when {
+        completed -> "Watched"
+        !known -> if (durationMs > 0) "${minutes(durationMs)} total" else ""
+        positionMs <= 0 -> if (watchedBefore) "Watched · replay" else "Unwatched"
+        durationMs > 0 -> "${(fraction * 100).toInt()}% · ${minutes(remainingMs)} left"
+        else -> "${clock(positionMs)} played"
+    }
     val label: String get() = when {
         !known -> ""
         completed -> "Watched"
-        positionMs <= 0 -> "Unwatched"
-        durationMs > 0 -> "${positionMs / 60000} min played · ${(durationMs - positionMs).coerceAtLeast(0) / 60000} min left"
-        else -> "In Progress · ${positionMs / 60000} min played"
+        positionMs <= 0 -> if (watchedBefore) "Watched · replay from beginning" else "Unwatched"
+        durationMs > 0 -> "${if (watchedBefore) "Rewatching · " else ""}${clock(positionMs)} / ${clock(durationMs)} · ${minutes(remainingMs)} left"
+        else -> "In progress · ${clock(positionMs)} played"
+    }
+    companion object {
+        fun clock(ms: Long): String {
+            val seconds = ms.coerceAtLeast(0) / 1000
+            return if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
+            else "%d:%02d".format(seconds / 60, seconds % 60)
+        }
+        private fun minutes(ms: Long): String = if (ms in 1..59_999) "<1 min" else "${(ms.coerceAtLeast(0) + 59_999) / 60_000} min"
     }
 }
 

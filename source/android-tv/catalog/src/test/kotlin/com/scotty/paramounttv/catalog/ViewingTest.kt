@@ -7,7 +7,7 @@ class ViewingTest {
     @Test fun unknownViewingStatusIsBlank() { assertEquals("", Viewing(durationMs = 600000).label) }
     @Test fun knownStatusShowsPlayedAndTimeLeft() {
         val mark = Viewing(120000, 600000, known = true)
-        assertEquals("2 min played · 8 min left", mark.label)
+        assertEquals("2:00 / 10:00 · 8 min left", mark.label)
         assertEquals(0.2f, mark.fraction, 0.001f)
     }
     @Test fun watchedAndUnwatchedAreExplicit() {

@@ -3,11 +3,17 @@ package com.scotty.paramounttv
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -84,15 +90,17 @@ fun PlayerScreen(model: AppModel) {
     var finished by remember { mutableStateOf(false) }
     var autoAdvance by remember { mutableStateOf(true) }
     var countdown by remember { mutableIntStateOf(15) }
-    val failed = note.startsWith("ERROR_")
-    val buttons = if (finished) (if (model.nextEpisode != null) listOf("Play next episode") else emptyList()) + listOf("Play again", "Return to browsing")
+    var lastSeek by remember { mutableLongStateOf(0) }
+    val failed = !playable || note.startsWith("ERROR_")
+    val buttons = if (finished) (if (model.nextEpisode != null) listOf("Play next episode") else if (model.nextEpisodeState == "failed") listOf("Retry next episode") else emptyList()) + listOf("Play again", "Return to browsing")
         else if (failed) listOf("Try again", "Close") else listOf("Play or pause", "Subtitles and audio", "Close")
+    var previousButtons by remember { mutableStateOf(buttons) }
     val playerFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     androidx.compose.runtime.LaunchedEffect(Unit) { playerFocus.requestFocus() }
     val player = remember(plan.manifest) {
         if (!playable) null else buildPlayer(context, plan, model, { note = it }, { tracks = it }, { finished = true; controls = true; index = 0 })
     }
-    val mediaSession = remember(player) { player?.let { MediaSession.Builder(context, it).build() } }
+    val mediaSession = remember(player) { player?.let { MediaSession.Builder(context, it).setId("smooth-${model.playbackRevision}").build() } }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(plan.widevine) {
         val window = (context as? android.app.Activity)?.window
@@ -112,7 +120,11 @@ fun PlayerScreen(model: AppModel) {
             model.playNextEpisode()
         }
     }
-    LaunchedEffect(buttons) { index = index.coerceIn(0, buttons.lastIndex.coerceAtLeast(0)) }
+    LaunchedEffect(buttons) {
+        val label = previousButtons.getOrNull(index)
+        index = if (finished && autoAdvance) 0 else buttons.indexOf(label).takeIf { it >= 0 } ?: 0
+        previousButtons = buttons
+    }
     LaunchedEffect(player) {
         var checkpointAt = android.os.SystemClock.elapsedRealtime()
         while (player != null) {
@@ -155,8 +167,25 @@ fun PlayerScreen(model: AppModel) {
             val repeat = event.nativeKeyEvent.repeatCount
             if (finished) autoAdvance = false
             interaction += 1
-            if (!picking && event.key in listOf(Key.DirectionCenter, Key.Enter) && repeat > 0) return@onPreviewKeyEvent true
-            if (!controls && !picking && event.key in listOf(Key.DirectionCenter, Key.Enter)) {
+            val confirm = event.key in listOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
+            if (confirm && repeat > 0) return@onPreviewKeyEvent true
+            when (event.key) {
+                Key.MediaPlayPause -> { if (repeat == 0) { if (finished) { if (model.nextEpisode != null) model.playNextEpisode() else model.replay() } else toggle(player) { paused = it } }; controls = true; return@onPreviewKeyEvent true }
+                Key.MediaPlay -> { if (finished && repeat == 0) { if (model.nextEpisode != null) model.playNextEpisode() else model.replay() } else player?.play(); paused = false; return@onPreviewKeyEvent true }
+                Key.MediaPause -> { player?.pause(); paused = true; controls = true; return@onPreviewKeyEvent true }
+                Key.MediaStop -> { model.player = null; return@onPreviewKeyEvent true }
+                Key.MediaNext -> { if (repeat == 0 && model.nextEpisode != null) model.playNextEpisode(); return@onPreviewKeyEvent true }
+                Key.MediaFastForward, Key.MediaRewind -> {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (!finished && !failed && (repeat == 0 || now - lastSeek >= 180)) {
+                        val step = if (repeat >= 12) 60_000L else if (repeat >= 4) 30_000L else 15_000L
+                        seek(player, plan, if (event.key == Key.MediaFastForward) step else -step); lastSeek = now
+                    }
+                    controls = true; return@onPreviewKeyEvent true
+                }
+                else -> Unit
+            }
+            if (!controls && !picking && confirm && !finished && !failed) {
                 index = 0; controls = true; toggle(player) { paused = it }
                 return@onPreviewKeyEvent true
             }
@@ -168,30 +197,35 @@ fun PlayerScreen(model: AppModel) {
                 when (event.key) {
                     Key.DirectionDown -> { if (tracks.isNotEmpty()) trackIndex = (trackIndex + 1).coerceAtMost(tracks.lastIndex); true }
                     Key.DirectionUp -> { trackIndex = (trackIndex - 1).coerceAtLeast(0); true }
-                    Key.DirectionCenter, Key.Enter -> { tracks.getOrNull(trackIndex)?.let { chooseTrack(player, it) }; true }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { tracks.getOrNull(trackIndex)?.let { chooseTrack(player, it) }; true }
                     Key.Back -> false
                     else -> false
                 }
             } else when (event.key) {
                 Key.DirectionDown -> { index = (index + 1).coerceAtMost(buttons.lastIndex); true }
                 Key.DirectionUp -> { index = (index - 1).coerceAtLeast(0); true }
-                Key.DirectionCenter, Key.Enter -> {
+                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                     when (buttons.getOrNull(index)) {
                         "Play or pause" -> toggle(player) { paused = it }
-                        "Subtitles and audio" -> picking = true
+                        "Subtitles and audio" -> { picking = true; trackIndex = tracks.indexOfFirst { it.label.startsWith("✓") }.coerceAtLeast(0) }
                         "Try again" -> model.retryPlayback()
                         "Close" -> model.back()
                         "Play next episode" -> model.playNextEpisode()
+                        "Retry next episode" -> model.retryNextEpisode()
                         "Play again" -> model.replay()
                         "Return to browsing" -> model.back()
                     }
                     true
                 }
-                Key.MediaPlayPause -> { toggle(player) { paused = it }; true }
-                Key.MediaPlay -> { player?.play(); paused = false; true }
-                Key.MediaPause -> { player?.pause(); paused = true; true }
-                Key.DirectionRight, Key.MediaFastForward -> { seek(player, plan, 15_000); controls = true; true }
-                Key.DirectionLeft, Key.MediaRewind -> { seek(player, plan, -15_000); controls = true; true }
+                Key.DirectionRight, Key.DirectionLeft -> {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (!finished && !failed && (repeat == 0 || now - lastSeek >= 180)) {
+                        val step = if (repeat >= 12) 60_000L else if (repeat >= 4) 30_000L else 15_000L
+                        val forward = event.key == Key.DirectionRight || event.key == Key.MediaFastForward
+                        seek(player, plan, if (forward) step else -step); lastSeek = now
+                    }
+                    controls = true; true
+                }
                 Key.Back -> false
                 else -> false
             }
@@ -208,30 +242,43 @@ fun PlayerScreen(model: AppModel) {
                 onRelease = { view -> view.player = null },
             )
         }
-        if (controls || note.isNotEmpty() || paused || model.browse.progressNotice.isNotEmpty()) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(32.dp).background(Color(0xB0000000)).padding(16.dp)) {
-            Type(plan.title, paper.copy(fontFamily = FontFamily.Serif, fontSize = 32.sp))
+        if (controls || note.isNotEmpty() || paused || model.browse.progressNotice.isNotEmpty()) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(32.dp).heightIn(max = 440.dp).background(Color(0xDE000000)).verticalScroll(rememberScrollState()).padding(16.dp)) {
+            Type(if (plan.episodeNumber > 0) "S${plan.seasonNumber} E${plan.episodeNumber} · ${plan.title}" else plan.title, paper.copy(fontFamily = FontFamily.Serif, fontSize = 26.sp), maxLines = 2)
             if (note.isNotEmpty()) Type(note, paper, Modifier.padding(top = 8.dp).testTag("player-note"))
             if (paused) Type("Paused", paper.copy(color = amber), Modifier.padding(top = 8.dp).testTag("player-paused"))
             if (finished && model.nextEpisode != null) Type("Up next: ${model.nextEpisode!!.title}${if (autoAdvance && model.browse.autoPlay) " · $countdown seconds" else ""}", paper.copy(fontSize = 20.sp), Modifier.padding(top = 8.dp))
+            if (finished && model.nextEpisodeState == "loading") Type("Finding the next available episode…", paper.copy(fontSize = 17.sp))
+            if (finished && model.nextEpisodeState == "failed") Type("The next episode could not be loaded. Choose Retry next episode.", paper.copy(fontSize = 17.sp))
+            if (finished && model.nextEpisodeState == "end") Type("End of available episodes", paper.copy(fontSize = 17.sp))
             if (finished && autoAdvance && model.browse.autoPlay && model.nextEpisode != null) Type("Press any button to cancel automatic playback.", paper.copy(fontSize = 16.sp))
             if (controls && !plan.live) {
-                Type("${timeLabel(position)} / ${timeLabel(duration)}", paper, Modifier.testTag("player-time"))
+                Type("${timeLabel(position)} / ${if (duration > 0) timeLabel(duration) else "--:--"}${if (duration > 0) " · ${timeLabel((duration - position).coerceAtLeast(0))} left" else ""}", paper, Modifier.testTag("player-time"))
                 Box(Modifier.fillMaxWidth().height(5.dp).background(Color.DarkGray)) {
                     if (duration > 0) Box(Modifier.fillMaxWidth((position.toFloat() / duration).coerceIn(0f, 1f)).height(5.dp).background(amber))
                 }
             }
             if (model.browse.progressNotice.isNotEmpty()) Type(model.browse.progressNotice, paper.copy(fontSize = 16.sp))
             if (controls && !picking) buttons.forEachIndexed { at, label ->
-                Type(label, paper.copy(color = if (at == index) amber else Color(0xFFF3EEE4)), Modifier.padding(top = 10.dp).testTag(if (at == index) "selected-row" else "player-$at"))
+                PlayerChoice(label, at == index, if (at == index) "selected-row" else "player-$at")
             }
             if (picking) {
                 if (tracks.isEmpty()) Type("No extra audio or subtitle tracks yet.", paper, Modifier.padding(top = 12.dp).testTag("selected-row"))
                 tracks.forEachIndexed { at, choice ->
-                    Type(choice.label, paper.copy(color = if (at == trackIndex) amber else Color(0xFFF3EEE4)), Modifier.padding(top = 6.dp).testTag(if (at == trackIndex) "selected-row" else "track-$at"))
+                    PlayerChoice(choice.label, at == trackIndex, if (at == trackIndex) "selected-row" else "track-$at")
                 }
             }
         }
     }
+}
+
+@Composable
+private fun PlayerChoice(label: String, selected: Boolean, tag: String) {
+    val reveal = remember { BringIntoViewRequester() }
+    LaunchedEffect(selected) { if (selected) reveal.bringIntoView() }
+    Type(label, paper.copy(color = if (selected) amber else Color(0xFFF3EEE4)),
+        Modifier.bringIntoViewRequester(reveal).fillMaxWidth().padding(top = 5.dp)
+            .background(if (selected) Color(0xFF12233D) else Color.Transparent)
+            .border(if (selected) 1.dp else 0.dp, amber).padding(8.dp).testTag(tag))
 }
 
 private data class TrackChoice(val label: String, val group: Tracks.Group?, val index: Int)
@@ -276,7 +323,7 @@ private fun buildPlayer(
         }
         override fun onIsPlayingChanged(playing: Boolean) {
             val position = player.currentPosition
-            if (frame && position > 1000) model.browse.checkpoint(plan, position, player.duration.takeIf { it > 0 } ?: plan.durationMs, false, if (playing) "play" else "pause")
+            if (frame && position > 1000) model.browse.checkpoint(plan, position, player.duration.takeIf { it > 0 } ?: plan.durationMs, player.playbackState == Player.STATE_ENDED, if (playing) "play" else "pause")
             model.browse.playbackEvent("is_playing", playing.toString())
         }
         override fun onPlaybackStateChanged(state: Int) {
@@ -317,14 +364,15 @@ private fun buildPlayer(
 
 private fun readTracks(tracks: Tracks): List<TrackChoice> {
     val out = ArrayList<TrackChoice>()
-    out.add(TrackChoice("Subtitles off", null, 0))
+    val subtitlesOn = tracks.groups.any { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
+    out.add(TrackChoice(if (subtitlesOn) "Subtitles off" else "✓ Subtitles off", null, 0))
     for (group in tracks.groups) {
         if (group.type != C.TRACK_TYPE_AUDIO && group.type != C.TRACK_TYPE_TEXT) continue
         for (index in 0 until group.length) {
             if (!group.isTrackSupported(index)) continue
             val format = group.getTrackFormat(index)
             val kind = if (group.type == C.TRACK_TYPE_TEXT) "Subtitles" else "Audio"
-            out.add(TrackChoice("$kind · ${format.label ?: format.language ?: kind}", group, index))
+            out.add(TrackChoice("${if (group.isTrackSelected(index)) "✓ " else ""}$kind · ${format.label ?: format.language ?: kind}", group, index))
         }
     }
     return out
