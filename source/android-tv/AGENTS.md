@@ -11,3 +11,4 @@
 - Keep diagnostic reports complete, accessible and redacted, including request stage/attempt/operation, timings/status/redirect structure, parser structure, server errors and exception locations. Log explicit outcomes and logging failures.
 - Do not ask for passwords or verification codes in chat. Enter them only in the app/provider sign-in UI. Keep account values out of snapshots and uploads.
 - Implement appropriate Paramount TV remote navigation and cancellation. Preserve parent-screen selection and make errors actionable; do not infer Disney-specific product rules.
+- Back navigation follows Android TV guidance and docs/BACK_NAVIGATION.md: dismiss the active keyboard/overlay, return to the actual parent regardless of menu focus, preserve its items/selection/viewport, then return through Home to the launcher. Do not restore the old double-Back exit gate. The user explicitly requested this documentation review and correction.

@@ -1,6 +1,6 @@
-# Smooth Paramount 0.7.0
+# Smooth Paramount 0.7.1
 
-Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.7.0-grid-tv` (versionCode 12).
+Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.7.1-back-navigation` (versionCode 13).
 
 ## Design
 
@@ -27,7 +27,7 @@ Sports              -> the same open rules as the row’s kind
 Search field        -> results
 Settings            -> Sign in, Diagnostics, or Profiles
 Play / Watch live   -> Player
-Back                -> outward; two distinct root presses within three seconds exit
+Back                -> actual parent, root menu, Home root, then Android TV; no exit gate
 ```
 
 Multiple profiles are offered after a real sign-in when the account returns more than one. Back from the picker keeps the profile Paramount+ already marked active and opens Home. Choosing a row calls the switch endpoint and then opens Home.
@@ -63,7 +63,7 @@ The top masthead is one focus stop. Left and right move between sections and loa
 
 Inside the grid, Left/Right moves one column in the same row and Up/Down moves one row. Focus does not wrap; Up from the first row returns to the masthead. A short final row clamps to the nearest remaining tile. The grid scrolls only enough to keep the selection visible. Settings, search, diagnostics and profile lists move one row at a time. Channel Up/Down retains channel-list order.
 
-OK on the masthead enters the spread. OK on a tile opens or plays it. Back pops a nested spread, then returns to the masthead, and on the masthead or Welcome it shows the exit prompt; a second distinct press within three seconds exits. Each section remembers its stack and index. The search field and the email and password fields take OK as “show the keyboard”.
+OK on the masthead enters the grid. OK on a tile opens its destination or title actions. Back pops a nested destination regardless of menu focus and restores its parent snapshot, selection and viewport. At a root page Back focuses the masthead; from a non-Home root menu it returns to Home, and from the Home root menu it exits without confirmation. Welcome exits directly unless it was opened by a browse/title sign-in action, in which case it returns to that caller. The keyboard dismisses before screen navigation. See [BACK_NAVIGATION.md](BACK_NAVIGATION.md) for every current screen and overlay.
 
 The player takes over the screen. Its bottom controls are Play or pause, Subtitles and audio, and Close, with Try again after an error. Left/Right seek 15 seconds while preserving pause state. Up and Down reveal the controls and move within them. Subtitles and audio opens the tracks Media3 reported; OK selects one; Back closes the track list and stays in the player. Back from the transport closes the player and restores the list selection underneath.
 
@@ -76,7 +76,7 @@ onn 4K (Google TV) keys this app handles:
 | `DPAD_UP` / `DPAD_DOWN` | On the masthead, Down enters the spread and Up stays. In the grid, move one row. |
 | `DPAD_LEFT` / `DPAD_RIGHT` | On the masthead, the previous or next section. In the grid, move one column. No wrap. |
 | `DPAD_CENTER`, `ENTER`, `NUMPAD_ENTER` | Activate the focused item. |
-| `BACK` | Player track list, then player, then inspector, then the parent list, then the spine. On Welcome and on the spine, the first Back shows the exit prompt and a second distinct press within three seconds exits; held repeats count once. On the code or password screen, Back cancels and returns to Welcome. A second Back within 40ms is ignored so one press delivered twice cannot pop two screens. |
+| `BACK` | Keyboard/active overlay first; player returns to its caller; nested pages pop their actual parent whether list or menu has focus. Root list -> menu; non-Home root menu -> Home root; Home root -> finish. Forms, PIN and authentication cancel to their caller. No exit gate. System Back dispatch and a 40ms duplicate guard prevent one event popping two destinations. |
 | `MEDIA_PLAY_PAUSE`, `MEDIA_PLAY` | In the player, toggle play. On a playable row, start playback (resume when a position exists and the row is not live). |
 | `MEDIA_PAUSE` | Pause. |
 | `MEDIA_FAST_FORWARD` / `MEDIA_REWIND` | Seek exactly 15 seconds per event, preserving pause state. Ignored for live. |
@@ -98,7 +98,7 @@ The service timing fields are milliseconds. Automatic polling follows the return
 
 ## Requested TV features in 0.5.0
 
-See [FEATURE_PARITY.md](FEATURE_PARITY.md) for the complete supplied checklist and provider limits. Root Back now requires a second distinct press within three seconds; holding Back counts once. Hold OK on a program opens actions. Selected-program hero art and optional audible previews occupy the fitted right panel, with a black information column on the left. Unknown viewing status is blank. Playback Left/Right seeks 15 seconds while preserving pause state; Up/Down reveals controls. MediaSession, timeline, checkpoints, retained diagnostics, Save/share and native profile PIN entry are implemented. Cloud My List and real PIN acceptance remain dependent on provider authorization.
+See [FEATURE_PARITY.md](FEATURE_PARITY.md) for the complete supplied checklist and provider limits. The former 0.5.0 double-Back exit gate was removed in 0.7.1 after the Android TV navigation review. Hold OK on a program opens actions. Selected-program hero art and optional audible previews occupy the fitted right panel, with a black information column on the left. Unknown viewing status is blank. Playback Left/Right seeks 15 seconds while preserving pause state; Up/Down reveals controls. MediaSession, timeline, checkpoints, retained diagnostics, Save/share and native profile PIN entry are implemented. Cloud My List and real PIN acceptance remain dependent on provider authorization.
 
 ## Native account and playback flows in 0.6.0
 

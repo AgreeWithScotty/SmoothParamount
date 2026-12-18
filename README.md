@@ -2,11 +2,11 @@
 
 ## Current development build
 
-Version **0.7.0-grid-tv** is the native US Paramount+ app for Android TV: Kotlin/Compose screens, remote navigation, retained account sessions, provider browsing and Media3/Widevine playback. This version replaces My List with the native Android TV watchlist protocol, retains saved changes while disconnected, adds a compact five-column browse grid and introduces individualized Smooth Paramount+ launcher artwork. See the [feature map](docs/FEATURE_PARITY.md) and [service implementation](docs/SERVICE.md).
+Version **0.7.1-back-navigation** is the native US Paramount+ app for Android TV: Kotlin/Compose screens, remote navigation, retained account sessions, provider browsing and Media3/Widevine playback. This version corrects Back across category browsing, top-menu focus, sign-in, profile selection, search and forms. Parent lists retain loaded pages, selection and viewport. Home leads back to Android TV without an exit gate. The native TV My List implementation, compact grid and custom artwork are retained. See the [Back navigation map](docs/BACK_NAVIGATION.md). See the [feature map](docs/FEATURE_PARITY.md) and [service implementation](docs/SERVICE.md).
 
 - [Android TV source and verification limits](source/android-tv/README.md)
-- [Signed test APK](packages/android-tv/0.7.0/SmoothParamount-0.7.0-grid-tv.apk)
-- [APK and checksums](packages/android-tv/0.7.0/)
+- [Signed test APK](packages/android-tv/0.7.1/SmoothParamount-0.7.1-back-navigation.apk)
+- [APK and checksums](packages/android-tv/0.7.1/)
 
 Uploads are authorized for main and existing testing only. No release branch, public release, Pages change or publication workflow dispatch is included. Only these upload rules are shared with the other Android apps.
 

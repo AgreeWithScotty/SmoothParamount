@@ -39,7 +39,13 @@ enum class Section(val label: String, val load: Load) {
     Account("Account", Load("account")),
 }
 
-data class Frame(val load: Load, val title: String, val index: Int = 0, val next: Int? = null)
+private val frameIds = java.util.concurrent.atomic.AtomicLong()
+data class Frame(
+    val load: Load, val title: String, val index: Int = 0, val next: Int? = null,
+    val id: Long = frameIds.incrementAndGet(), val items: List<Entry>? = null,
+    val notice: String = "", val scrollIndex: Int = 0, val scrollOffset: Int = 0,
+    val searchText: String? = null,
+)
 
 class AppModel(val browse: Browse, private val scope: CoroutineScope, private val exit: () -> Unit = {}) {
     var gate by mutableStateOf(Gate.Welcome)
@@ -61,6 +67,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     private var formReturnGate = Gate.App
     private var formReturnPane = Pane.List
     private var formJob: Job? = null
+    private val formParents = ArrayDeque<Pair<NativeForm, Int>>()
     private var profileRevision = 0
     var nextEpisode by mutableStateOf<Entry?>(null)
         private set
@@ -69,8 +76,6 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     private var nextEpisodeJob: Job? = null
     private var pinProfile = ""
     var reportAction by mutableStateOf("")
-    var exitNotice by mutableStateOf("")
-    private var exitArmedAt = 0L
     private var okHeld: Job? = null
     private var longOk = false
     private var okPressEligible = false
@@ -85,6 +90,15 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     private var lastBack = 0L
     private var loadingMore = false
     private var playbackJob: Job? = null
+    private var authJob: Job? = null
+    private var profileJob: Job? = null
+    private var loadRevision = 0L
+    private var welcomeFromApp = false
+    private var welcomeReturnPane = Pane.List
+    private var profilesFromApp = false
+    private var profilesReturnPane = Pane.List
+    var menuFocusRevision by mutableIntStateOf(0)
+        private set
     var gridColumns by mutableIntStateOf(5)
     private var saving: Job? = null
     private val activationChecks = Channel<Unit>(Channel.CONFLATED)
@@ -93,6 +107,16 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     val listIndex: Int get() = stack.lastOrNull()?.index ?: 0
     val pageTitle: String get() = stack.lastOrNull()?.title ?: section.label
     val pageKind: String get() = stack.lastOrNull()?.load?.kind.orEmpty()
+    val pageId: Long get() = stack.lastOrNull()?.id ?: 0
+    val scrollIndex: Int get() = stack.lastOrNull()?.scrollIndex ?: 0
+    val scrollOffset: Int get() = stack.lastOrNull()?.scrollOffset ?: 0
+
+    fun rememberScroll(id: Long, index: Int, offset: Int) {
+        if (gate != Gate.App || pageId != id || stack.isEmpty()) return
+        val current = stack.last()
+        if (current.scrollIndex != index || current.scrollOffset != offset)
+            stack[stack.lastIndex] = current.copy(scrollIndex = index, scrollOffset = offset)
+    }
 
     /** Called before the first frame. A stored session opens Home with the last cached rows. */
     fun prime() {
@@ -145,17 +169,8 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             return true
         }
         if (event.action != android.view.KeyEvent.ACTION_DOWN) return false
-        exitArmedAt = 0; exitNotice = ""
         okHeld?.cancel()
         return onKey(key, event.repeatCount)
-    }
-
-    private fun exitFromRoot() {
-        val now = SystemClock.elapsedRealtime()
-        if (exitArmedAt > 0 && now - exitArmedAt <= 3000) { exit(); return }
-        exitArmedAt = now
-        exitNotice = "push back again to exit."
-        scope.launch { delay(3000); if (SystemClock.elapsedRealtime() - exitArmedAt >= 3000) exitNotice = "" }
     }
 
     fun onKey(key: Key, repeat: Int): Boolean {
@@ -180,34 +195,50 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         val now = SystemClock.elapsedRealtime()
         if (now - lastBack < 40) return
         lastBack = now
+        okHeld?.cancel(); okPressEligible = false; longOk = false
         if (player != null) { playerBack?.invoke() ?: run { player = null }; return }
         if (playbackJob?.isActive == true) { playbackJob?.cancel(); browse.cancel(); status = ""; return }
         when (gate) {
             Gate.Code -> cancelCode()
-            Gate.Password -> { gate = Gate.Welcome; message = "" }
+            Gate.Password -> { cancelAccountWork(); gate = Gate.Welcome; message = ""; keyboard = 0 }
             Gate.Form -> closeForm()
-            Gate.Pin -> { gate = Gate.Profiles; gateIndex = 0; message = ""; pinProfile = "" }
-            Gate.Profiles -> enter(Section.Home)
-            Gate.Welcome -> exitFromRoot()
-            Gate.App -> when (pane) {
-                Pane.Inspector -> pane = Pane.List
-                Pane.List -> if (stack.size > 1) {
+            Gate.Pin -> cancelPin()
+            Gate.Profiles -> closeProfiles()
+            Gate.Welcome -> if (welcomeFromApp && stack.isNotEmpty()) {
+                welcomeFromApp = false; gate = Gate.App; pane = welcomeReturnPane
+                showFrame()
+            } else exit()
+            Gate.App -> when {
+                pane == Pane.Inspector -> { pane = Pane.List; status = "" }
+                stack.size > 1 -> {
+                    stopLoads()
                     stack.removeAt(stack.lastIndex)
-                    pane = Pane.List
-                    reload()
-                } else pane = Pane.Spine
-                Pane.Spine -> exitFromRoot()
+                    pane = Pane.List; inspector = 0
+                    showFrame()
+                    remember()
+                }
+                pane == Pane.List -> { pane = Pane.Spine; menuFocusRevision++ }
+                section != Section.Home -> {
+                    remember()
+                    val home = memory[Section.Home]?.firstOrNull() ?: Frame(Section.Home.load, Section.Home.label)
+                    stopLoads(); spine = Section.Home.ordinal
+                    stack.clear(); stack.add(home); pane = Pane.Spine
+                    showFrame(); menuFocusRevision++
+                }
+                else -> exit()
             }
         }
     }
 
     fun submitPassword(email: String, password: String) {
-        scope.launch {
+        authJob?.cancel()
+        authJob = scope.launch {
             message = ""
             try {
                 browse.password(email, password)
                 afterLogin()
-            } catch (error: Exception) {
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) {
                 message = (error as? ApiException)?.code ?: "SIGN_IN_FAILED"
             }
         }
@@ -336,7 +367,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         when (gate) {
             Gate.Welcome -> when (gateIndex) {
                 0 -> startCode()
-                1 -> { gate = Gate.Password; gateIndex = 0; message = "" }
+                1 -> { gate = Gate.Password; gateIndex = 0; keyboard = 0; submitTick = 0; message = "" }
                 2 -> enter(Section.Home)
                 3 -> createAccountForm()
                 4 -> recoveryForm()
@@ -348,10 +379,10 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             }
             Gate.Password -> when (gateIndex) {
                 2 -> submitTick += 1
-                3 -> { gate = Gate.Welcome; message = "" }
+                3 -> { cancelAccountWork(); gate = Gate.Welcome; message = ""; keyboard = 0 }
                 else -> Unit
             }
-            Gate.Pin -> when (gateIndex) { 1 -> pinSubmitTick++; 2 -> { gate = Gate.Profiles; gateIndex = 0; message = "" } }
+            Gate.Pin -> when (gateIndex) { 1 -> pinSubmitTick++; 2 -> cancelPin() }
             Gate.Form -> {
                 val current = form ?: return
                 if (current.busy) return
@@ -388,7 +419,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             "hub-videos" -> push(Load("hub-videos", entry.ref), entry.title)
             "season", "episodes" -> push(Load("episodes", entry.ref, entry.extra), entry.title)
             "related" -> push(Load("related", entry.ref), entry.title)
-            "profiles" -> { scope.launch { showProfiles() } }
+            "profiles" -> showProfiles()
             "diagnostics" -> push(Load("diagnostics"), "Diagnostics")
             "report-save" -> reportAction = "save"
             "report-share" -> reportAction = "share"
@@ -408,7 +439,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             "devices-email" -> openForm(NativeForm("Manage devices", "Send the security email to your account address, then follow its link to manage signed-in devices.", "devices-email", emptyList(), "Send email"))
             "billing-help" -> information("Manage subscription", "Visit paramountplus.com/account on your phone or computer to change your plan, payment details or cancel. If another provider bills your subscription, manage it in that provider’s subscription settings.")
             "information" -> information(entry.title, entry.detail)
-            "sign-in" -> { gate = Gate.Welcome; gateIndex = 0; message = "" }
+            "sign-in" -> beginSignIn()
             "retry-account" -> { status = "Refreshing sign-in"; start() }
             "sign-out" -> openForm(NativeForm("Sign out?", "This removes the account session, saved programs and viewing history stored on this TV.", "sign-out", emptyList(), "Sign out"))
             "retry" -> reload()
@@ -521,12 +552,11 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) {
                 val code = (error as? ApiException)?.code ?: "PLAYBACK_FAILED"
+                status = ""
                 if (code.contains("PARENTAL", true) || code.contains("PIN_REQUIRED", true)) {
                     openForm(NativeForm("Parent PIN", "Enter your account’s parent PIN to continue with this program.", "unlock-playback", listOf(FormField("pin", "PIN", true)), "Continue", mapOf("contentId" to contentId, "title" to title, "live" to live.toString(), "resume" to resume.toString())))
                 } else if (code == "SIGN_IN_REQUIRED" || code == "AUTHENTICATED_ACCOUNT_NOT_RETURNED" || (error as? ApiException)?.http == 401) {
-                    gate = Gate.Welcome
-                    gateIndex = 0
-                    message = "Sign in to play."
+                    beginSignIn("Sign in to play.")
                 } else status = userMessage(error)
             }
         }
@@ -562,6 +592,9 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         val text = query.trim()
         if (text.isEmpty()) { status = "Type a title"; return }
         remember()
+        stopLoads()
+        if (stack.size > 1 && stack.last().load.kind == "search" && stack.last().load.ref.isNotBlank())
+            stack.removeAt(stack.lastIndex)
         stack.add(Frame(Load("search", text), "Search", 2))
         pane = Pane.List
         inspector = 0
@@ -579,6 +612,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
 
     private fun push(load: Load, title: String) {
         remember()
+        stopLoads()
         stack.add(Frame(load, title, 0))
         pane = Pane.List
         inspector = 0
@@ -593,48 +627,89 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     }
 
     private fun restore(section: Section) {
+        stopLoads()
         stack.clear()
         val saved = memory[section]
         if (saved.isNullOrEmpty()) stack.add(Frame(section.load, section.label))
         else stack.addAll(saved)
         pane = Pane.Spine
-        reload()
+        showFrame()
+        if (stack.last().items?.isNotEmpty() == true && stack.last().load.kind in setOf("mine", "progress", "settings", "account", "history", "manage-profiles", "subscription", "devices", "diagnostics")) reload()
     }
 
     private fun remember() {
-        if (stack.isNotEmpty()) memory[section] = stack.toList()
+        if (gate == Gate.App && stack.isNotEmpty()) {
+            val current = stack.last()
+            stack[stack.lastIndex] = current.copy(items = rows, notice = status, searchText = query.takeIf { current.load.kind == "search" })
+            memory[section] = stack.toList()
+        }
+    }
+
+    private fun stopLoads() {
+        loadRevision++
+        job?.cancel(); moreJob?.cancel()
+        loadingMore = false
+        browse.cancel()
+    }
+
+    private fun showFrame() {
+        val current = stack.lastOrNull() ?: return
+        keyboard = 0
+        if (current.load.kind == "search") query = current.searchText ?: current.load.ref
+        val snapshot = current.items?.takeIf { it.isNotEmpty() }
+        if (snapshot == null) reload() else {
+            rows = snapshot; status = current.notice
+            if (snapshot.isNotEmpty()) stack[stack.lastIndex] = current.copy(index = current.index.coerceIn(0, snapshot.lastIndex))
+        }
+    }
+
+    private fun currentLoad(id: Long, revision: Long): Boolean =
+        gate == Gate.App && stack.lastOrNull()?.id == id && loadRevision == revision
+
+    private fun beginSignIn(notice: String = "") {
+        if (gate == Gate.App) {
+            remember(); welcomeFromApp = true; welcomeReturnPane = pane
+            stopLoads()
+        }
+        gate = Gate.Welcome; gateIndex = 0; keyboard = 0; message = notice
+    }
+
+    private fun cancelAccountWork() {
+        authJob?.cancel(); authJob = null
+        profileJob?.cancel(); profileJob = null
+        browse.cancelAuthentication()
     }
 
     private fun reload() {
         val current = stack.lastOrNull() ?: return
-        job?.cancel()
-        moreJob?.cancel()
-        loadingMore = false
-        browse.cancel()
+        stopLoads()
+        val revision = loadRevision
         val saved = browse.cached(current.load)
-        rows = saved
-        if (saved.isNotEmpty()) stack[stack.lastIndex] = current.copy(index = current.index.coerceIn(0, saved.lastIndex))
+        rows = if (current.load.kind in setOf("mine", "progress")) saved else saved.ifEmpty { current.items.orEmpty() }
+        if (rows.isNotEmpty()) stack[stack.lastIndex] = current.copy(index = current.index.coerceIn(0, rows.lastIndex))
         status = ""
         job = scope.launch {
             try {
                 val slice = if (current.load.kind == "search") {
                     com.scotty.paramounttv.catalog.Slice(searchRows(current.load.ref), null)
                 } else browse.first(current.load)
-                if (stack.lastOrNull()?.load != current.load) return@launch
+                if (!currentLoad(current.id, revision)) return@launch
                 rows = slice.items.ifEmpty { listOf(Entry("Nothing available here", "Choose another category or try again later.", action = "none")) }
-                val index = current.index.coerceIn(0, (slice.items.size - 1).coerceAtLeast(0))
-                if (stack.lastOrNull()?.load == current.load) {
-                    stack[stack.lastIndex] = stack.last().copy(index = index, next = slice.next)
+                val index = stack.last().index.coerceIn(0, (slice.items.size - 1).coerceAtLeast(0))
+                if (currentLoad(current.id, revision)) {
+                    stack[stack.lastIndex] = stack.last().copy(index = index, next = slice.next, items = rows)
                 }
                 noteCount(slice.items)
                 browse.save(current.load, slice.items)
                 val decorated = browse.present(current.load.kind, slice.items)
-                if (stack.lastOrNull()?.load != current.load) return@launch
+                if (!currentLoad(current.id, revision)) return@launch
                 rows = applyArt(rows, decorated)
+                remember()
                 browse.save(current.load, rows)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                if (!currentLoad(current.id, revision)) return@launch
                 if ((error as? ApiException)?.http == 401 || (error as? ApiException)?.code in setOf("SIGN_IN_REQUIRED", "AUTHENTICATED_ACCOUNT_NOT_RETURNED")) {
                     rows = listOf(Entry("Sign in again", "Your Paramount+ session expired.", action = "sign-in")); status = ""; return@launch
                 }
@@ -668,26 +743,29 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         if (loadingMore || rows.size - index > 6) return
         loadingMore = true
         val load = frame.load
+        val revision = loadRevision
         moreJob = scope.launch {
             try {
                 val slice = browse.more(load, cursor)
-                if (stack.lastOrNull()?.load != load) return@launch
+                if (!currentLoad(frame.id, revision)) return@launch
                 val seen = rows.map { it.action + ":" + it.ref + ":" + it.title }.toSet()
                 val extra = slice.items.filter { (it.action + ":" + it.ref + ":" + it.title) !in seen }
                 rows = rows + extra
-                if (stack.lastOrNull()?.load == load) stack[stack.lastIndex] = stack.last().copy(next = slice.next)
+                if (currentLoad(frame.id, revision)) stack[stack.lastIndex] = stack.last().copy(next = slice.next, items = rows)
                 noteCount(rows)
                 val decorated = browse.present(load.kind, extra)
-                if (stack.lastOrNull()?.load == load) rows = applyArt(rows, decorated)
+                if (!currentLoad(frame.id, revision)) return@launch
+                rows = applyArt(rows, decorated)
+                remember()
                 browse.save(load, rows)
             } catch (_: CancellationException) {
             } catch (error: Exception) {
-                if (stack.lastOrNull()?.load == load) {
+                if (currentLoad(frame.id, revision)) {
                     rows = rows.filter { it.action != "retry-more" } + Entry("Retry loading more", (error as? ApiException)?.code ?: "REQUEST_FAILED", "", "retry-more")
                     status = "The next page could not be loaded."
                 }
             } finally {
-                loadingMore = false
+                if (currentLoad(frame.id, revision)) loadingMore = false
             }
         }
     }
@@ -768,38 +846,72 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         // the suspended profile load before the picker can open.
         poll = null
         code = ""
+        welcomeFromApp = false
+        clearProfileScreens()
         if (browse.needsProfilePick()) showProfiles() else enter(Section.Home)
         scope.launch { browse.preload() }
     }
 
-    private suspend fun showProfiles() {
-        rows = browse.entries(Load("profiles"))
-        gate = Gate.Profiles
+    private fun showProfiles() {
+        profilesFromApp = gate == Gate.App
+        profilesReturnPane = pane
+        if (profilesFromApp) remember()
+        stopLoads()
+        profileJob?.cancel()
+        gate = Gate.Profiles; rows = emptyList(); gateIndex = 0; message = "Loading profiles"
+        profileJob = scope.launch {
+            try {
+                val profiles = browse.entries(Load("profiles"))
+                if (gate != Gate.Profiles) return@launch
+                rows = profiles; message = ""
+                gateIndex = rows.indexOfFirst { it.detail.startsWith("Active") }.coerceAtLeast(0)
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) { if (gate == Gate.Profiles) message = userMessage(error) }
+        }
+    }
+
+    private fun closeProfiles() {
+        cancelAccountWork()
+        message = ""; keyboard = 0; pinProfile = ""
+        if (profilesFromApp && stack.isNotEmpty()) {
+            profilesFromApp = false; gate = Gate.App; pane = profilesReturnPane
+            showFrame()
+        } else enter(Section.Home)
+    }
+
+    private fun cancelPin() {
+        profileJob?.cancel(); profileJob = null
+        browse.cancelAuthentication()
+        gate = Gate.Profiles; keyboard = 0; message = ""; pinProfile = ""
         gateIndex = rows.indexOfFirst { it.detail.startsWith("Active") }.coerceAtLeast(0)
     }
 
     private fun switch(id: String) {
         if (rows.firstOrNull { it.ref == id }?.let { it.extra == "pin" && !it.detail.startsWith("Active") } == true) {
-            pinProfile = id; gate = Gate.Pin; gateIndex = 0; message = ""; return
+            pinProfile = id; gate = Gate.Pin; gateIndex = 0; keyboard = 0; pinSubmitTick = 0; message = ""; return
         }
-        scope.launch {
+        profileJob?.cancel()
+        profileJob = scope.launch {
             try {
                 browse.switchProfile(id)
                 clearProfileScreens()
                 enter(Section.Home)
-            } catch (error: Exception) {
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) {
                 message = (error as? ApiException)?.code ?: "PROFILE_FAILED"
             }
         }
     }
 
     fun submitPin(pin: String) {
-        scope.launch {
+        profileJob?.cancel()
+        profileJob = scope.launch {
             try {
                 browse.switchWithPin(pinProfile, pin)
                 pinProfile = ""; clearProfileScreens()
                 enter(Section.Home)
-            } catch (error: Exception) { message = "PIN could not be verified · ${(error as? ApiException)?.code ?: "REQUEST_FAILED"}" }
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) { message = "PIN could not be verified · ${(error as? ApiException)?.code ?: "REQUEST_FAILED"}" }
         }
     }
 
@@ -811,15 +923,26 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     }
 
     private fun openForm(value: NativeForm) {
-        if (gate != Gate.Form) { formReturnGate = gate; formReturnPane = pane }
+        if (gate != Gate.Form) {
+            formReturnGate = gate; formReturnPane = pane
+            if (gate == Gate.App) { remember(); stopLoads() }
+        } else form?.let { formParents.addLast(it to gateIndex) }
         form?.clearSecrets()
         form = value; gate = Gate.Form; gateIndex = 0; keyboard = 0
     }
 
-    private fun closeForm() {
+    private fun closeForm(all: Boolean = false) {
         formJob?.cancel(); formJob = null
         form?.clearSecrets(); form = null
+        if (!all && formParents.isNotEmpty()) {
+            val (parent, index) = formParents.removeLast()
+            parent.busy = false
+            form = parent; gateIndex = index; keyboard = 0
+            return
+        }
+        formParents.forEach { it.first.clearSecrets() }; formParents.clear()
         gate = formReturnGate; pane = formReturnPane; gateIndex = 0; keyboard = 0
+        if (gate == Gate.App) showFrame()
     }
 
     private fun changeFormOption(delta: Int) {
@@ -831,7 +954,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         current.values[field.key] = field.options[(at + delta + field.options.size) % field.options.size]
     }
 
-    private fun information(title: String, description: String) = openForm(NativeForm(title, description, "information", emptyList(), "Back"))
+    private fun information(title: String, description: String) = openForm(NativeForm(title, description, "information", emptyList(), "Done"))
 
     private fun recoveryForm() = openForm(NativeForm("Reset password", "Paramount+ will email a secure link. Complete the reset on your phone or computer, then sign in here.", "recover", listOf(FormField("email", "Account email")), "Send recovery email"))
 
@@ -849,7 +972,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         val current = form ?: return
         if (current.busy) return
         if (current.action == "information") { closeForm(); return }
-        if (current.action == "sign-out") { closeForm(); signOut(); return }
+        if (current.action == "sign-out") { closeForm(all = true); signOut(); return }
         if (current.values["operation"] == "Delete profile") {
             openForm(NativeForm("Delete profile?", "This removes the profile and its personalized provider history. This action cannot be undone.", "delete-profile", listOf(FormField("pin", "Parent PIN (if required)", true)), "Delete profile", current.metadata)); return
         }
@@ -864,7 +987,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
                 browse.accountAction(current.action, values)
                 if (form !== current) return@launch
                 formJob = null
-                closeForm()
+                closeForm(all = true)
                 when (current.action) {
                     "register", "connect-cloud" -> { clearProfileScreens(); enter(Section.Home) }
                     "save-profile", "delete-profile" -> { clearProfileScreens(); enter(Section.Account); push(Load("manage-profiles"), "Manage profiles") }

@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -39,6 +42,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,6 +116,7 @@ private fun friendly(detail: String): String = when (detail) {
 
 private fun linearKind(kind: String) = kind in setOf("settings", "account", "diagnostics", "search", "profiles", "manage-profiles", "subscription", "devices", "help")
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TvApp(browse: Browse) {
     val context = LocalContext.current
@@ -126,8 +132,19 @@ fun TvApp(browse: Browse) {
         }
     }
     DisposableEffect(model) { onDispose { browse.cancelAuthentication() } }
-    BackHandler { model.back() }
     val rootFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val imeVisible = WindowInsets.isImeVisible
+    BackHandler {
+        if (imeVisible) {
+            keyboard?.hide(); model.keyboard = 0; rootFocus.requestFocus()
+        } else model.back()
+    }
+    LaunchedEffect(imeVisible) {
+        if (!imeVisible && model.keyboard > 0) {
+            model.keyboard = 0; rootFocus.requestFocus()
+        }
+    }
     LaunchedEffect(model.gate, model.player, model.keyboard, model.pane, model.listIndex) {
         val query = model.pane == Pane.List && model.selected()?.action == "query"
         val typing = model.keyboard > 0 && (model.gate == Gate.Password || model.gate == Gate.Pin || model.gate == Gate.Form || query)
@@ -152,7 +169,6 @@ fun TvApp(browse: Browse) {
                 model.gate == Gate.Form -> AccountForm(model)
                 else -> Welcome(model)
             }
-            if (model.exitNotice.isNotEmpty()) Type(model.exitNotice, tileType, Modifier.align(Alignment.BottomCenter).background(Ink).padding(20.dp).testTag("exit-notice"))
         }
     }
 }
@@ -333,7 +349,7 @@ private fun Magazine(model: AppModel) {
             if (!linearKind(model.pageKind) && model.pageKind != "search" && selected != null && (selected.ref.isNotBlank() || selected.image.isNotBlank())) Hero(model)
             val notice = if (model.pageKind == "mine" && model.browse.libraryNotice.isNotBlank()) model.browse.libraryNotice else model.status.takeUnless { it.matches(Regex("[0-9]+ titles")) }.orEmpty()
             if (notice.isNotBlank()) Type(notice, meta.copy(fontSize = 12.sp, color = Muted), Modifier.padding(bottom = 5.dp).testTag("page-status"), maxLines = 1)
-            Spread(model, Modifier.weight(1f))
+            key(model.pageId) { Spread(model, Modifier.weight(1f)) }
         }
         if (model.pane == Pane.Inspector) Details(model)
     }
@@ -401,7 +417,15 @@ private fun Spread(model: AppModel, modifier: Modifier) {
     val keyboard = LocalSoftwareKeyboardController.current
     val linear = linearKind(model.pageKind)
     if (linear) {
-        val state = rememberLazyListState()
+        val state = rememberLazyListState(model.scrollIndex, model.scrollOffset)
+        val pageId = model.pageId
+        LaunchedEffect(state, pageId) {
+            snapshotFlow { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }
+                .collect { (index, offset) -> model.rememberScroll(pageId, index, offset) }
+        }
+        LaunchedEffect(model.menuFocusRevision) {
+            if (model.pane == Pane.Spine && model.menuFocusRevision > 0) state.scrollToItem(0)
+        }
         LaunchedEffect(model.listIndex, model.pane) {
             if (model.pane == Pane.List) {
                 val visible = state.layoutInfo.visibleItemsInfo
@@ -419,7 +443,15 @@ private fun Spread(model: AppModel, modifier: Modifier) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val columns = (maxWidth / 156.dp).toInt().coerceIn(4, 6)
         SideEffect { if (model.gridColumns != columns) model.gridColumns = columns }
-        val state = rememberLazyGridState()
+        val state = rememberLazyGridState(model.scrollIndex, model.scrollOffset)
+        val pageId = model.pageId
+        LaunchedEffect(state, pageId) {
+            snapshotFlow { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }
+                .collect { (index, offset) -> model.rememberScroll(pageId, index, offset) }
+        }
+        LaunchedEffect(model.menuFocusRevision) {
+            if (model.pane == Pane.Spine && model.menuFocusRevision > 0) state.scrollToItem(0)
+        }
         val visibleRows = (maxHeight / 118.dp).toInt().coerceIn(3, 5)
         val cardHeight = (maxHeight - (8 * (visibleRows - 1)).dp) / visibleRows
         LaunchedEffect(model.listIndex / columns, model.rows.size, model.pane) {

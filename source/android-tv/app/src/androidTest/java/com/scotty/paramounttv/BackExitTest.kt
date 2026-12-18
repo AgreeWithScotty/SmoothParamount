@@ -23,8 +23,6 @@ class BackExitTest {
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
             assertTrue(device.wait(Until.hasObject(By.text("Browse the catalog")), 5000))
             device.pressBack()
-            assertTrue(device.wait(Until.hasObject(By.text("push back again to exit.")), 5000))
-            device.pressBack()
             device.waitForIdle()
             assertEquals(Lifecycle.State.DESTROYED, scenario.state)
         }
@@ -39,9 +37,6 @@ class BackExitTest {
             assertTrue(device.wait(Until.hasObject(By.text("TESTCODE")), 5000))
             device.pressBack()
             assertTrue(device.wait(Until.hasObject(By.text("Browse the catalog")), 5000))
-            device.pressBack()
-            device.waitForIdle()
-            assertEquals(Lifecycle.State.RESUMED, scenario.state)
             device.pressBack()
             device.waitForIdle()
             assertEquals(Lifecycle.State.DESTROYED, scenario.state)

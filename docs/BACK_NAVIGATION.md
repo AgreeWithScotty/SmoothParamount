@@ -1,0 +1,41 @@
+# Back navigation — Smooth Paramount 0.7.1
+
+Reviewed December 18, 2026. This is the implementation map for the native Android TV app.
+
+Android's [TV navigation guide](https://developer.android.com/training/tv/get-started/navigation) and [TV navigation design guide](https://developer.android.com/design/ui/tv/guides/foundations/navigation-on-tv) require a predictable previous destination, a fixed start destination and an eventual path to the launcher. Top navigation can take focus when leaving root content. An exit confirmation or navigation loop must not block departure. These rules replace this app's earlier double-Back exit gate.
+
+Paramount's [Android TV help](https://cbsi.my.salesforce-sites.com/CBSi/articles/en_US/Knowledge/PI-How-can-I-stream-Paramount-on-my-Android-TV?categories=&cfs=&data=&popup=false&referer=&template=template_cbssportsfaq) documents sign-in returning to Home and access to audio/caption controls. It does not give a complete screen-by-screen Back contract. The table below describes our implementation using Android's rules; it is not presented as a verbatim Paramount specification. Platform-specific Vizio and PlayStation instructions do not define behavior on the ONN.
+
+| Current screen/state | One Back press |
+|---|---|
+| On-screen keyboard | Hide the keyboard; keep the current field, screen and unsent input. A later Back leaves that screen. |
+| Home category's programs, collection/hub, genre or related-title page | Pop one destination and restore the exact parent list, selected item, loaded pages and viewport. This also applies when the top menu has focus. |
+| Series details/seasons | Return to the originating category, search, My List or history page. |
+| Season episodes | Return to the series/season list that opened it. |
+| Movie/episode action panel, resume/restart choices | Close the panel and retain the selected program. |
+| Playback preparation | Cancel the pending playback request and remain at its calling screen. |
+| Player buffering, playing, paused, failed or finished | Close the track picker first if open. Otherwise leave playback, checkpoint/release the player and return to its calling title screen. |
+| Next-episode completion/countdown | Leave playback rather than automatically starting the next episode. |
+| Live channel guide or live event/program page | Return one destination to its originating channel/category list. In-app live playback returns through its calling title screen. |
+| Search results | Return to the search entry page with its typed query and selection. Submitting a replacement search replaces the results destination rather than accumulating duplicate results screens. |
+| Root content in Home, TV, Movies, Collections, Live, Sports, My List, In Progress, Search, Settings or Account | Focus the top menu and scroll to the start of that root page. |
+| Top menu in a non-Home root section | Return to Home's root menu. |
+| Home root menu | Finish the activity and return to Android TV/Google TV. No confirmation and no second timed press. |
+| Welcome opened from the launcher | Finish the activity. |
+| Welcome opened to sign in from browsing or after a playback/session error | Return to the calling browse/title screen. |
+| Activation code | Stop polling, cancel the challenge and return to Welcome. |
+| Email sign-in | Cancel pending local sign-in work and return to Welcome. |
+| Profile picker opened from Account | Return to Account with its previous selection. |
+| Profile picker after sign-in | Continue to Home using the already active profile. |
+| Required profile PIN | Cancel verification and return to the picker without switching to the restricted profile. |
+| Registration, password recovery, profile editor, account reconnection, subscription/device help or other native form | Cancel pending local work, clear secret fields and restore the screen that opened the form. |
+| Delete-profile confirmation | Return to the profile editor; do not delete. Other destructive confirmations return to their calling screen without submitting. |
+| Viewing history, manage profiles, subscription, device list, Help or Diagnostics | Return to its parent Settings/Account page with selection and viewport intact. |
+| Loading, empty, no-results, restricted/unavailable, offline, retry or expired-session error on a browse page | Follow the same parent path; errors and unfinished network calls do not trap Back. |
+| Android document Save or Share chooser | Android dismisses its own UI and returns to Diagnostics. The app does not mark cancellation as transfer success. |
+
+The app currently declares only launcher entry points, not Google TV Live-tab deep links. Android's special `exit_on_back` direct-return requirement applies if that integration is added; it must not be confused with the app's in-app Live section. Offline downloads and transactional checkout are not screens in this TV client.
+
+Each destination has a unique identity and retains its loaded rows, cursor, selected index, status, query and scroll position in memory. Leaving cancels its browse work. Results and failures are applied only to the current destination and request generation, so an old request cannot replace the restored parent. Profile changes/sign-out clear personalized navigation snapshots. Successful account/profile submissions can intentionally reset navigation to the updated account/Home screen.
+
+The production change was assembled as the signed 0.7.1 APK. The existing exit assertions were updated to the new contract; no test suite or new provider playback verification was run for this update.

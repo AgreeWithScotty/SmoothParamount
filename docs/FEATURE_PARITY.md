@@ -1,4 +1,4 @@
-# Requested TV feature checklist — Smooth Paramount 0.7.0
+# Requested TV feature checklist — Smooth Paramount 0.7.1
 
 The supplied Smooth Prime 0.1.21 list is the feature reference. Paramount retains its own branding, navigation sections and provider protocol. The table describes the native implementation and the provider-specific behavior.
 
@@ -12,7 +12,7 @@ The supplied Smooth Prime 0.1.21 list is the feature reference. Paramount retain
 | Per-profile My List, progress and resume | Encrypted shelf keyed by the authenticated active profile; switching clears cached personalized screens and navigation/resume memory. |
 | Movies, TV, In Progress, Extras/services, Watchlist, Search, Settings | Paramount has Home, TV, Movies, Collections, Live, Sports, My List, In Progress, Search, Settings and Account. Collections is the closest equivalent to provider extras; Amazon channel storefronts are not introduced. |
 | Menu preloading and startup presentation | Home opens from cache when available; first pages of the remaining main menus preload in the background. No second sign-in/startup presentation is inserted during menu changes. |
-| Genre browsing, independent menu positions, restored genre/title and Back paths | Per-section frame stacks preserve the selected title, nested genre/series/season and pagination cursor. |
+| Genre browsing, independent menu positions, restored genre/title and Back paths | Per-section destination stacks preserve loaded rows, selected title, nested genre/series/season, pagination, query and viewport. Back restores the snapshot immediately and ignores late responses from abandoned destinations. See [BACK_NAVIGATION.md](BACK_NAVIGATION.md). |
 | Show/season/episode navigation and season artwork | Provider show menus, season availability and episode pages; provider season/show assets are retained. |
 | Distinct genre art and further catalog/episode pages | Existing concurrent artwork decoration and forward pagination; a failed additional page now has a retry action. |
 | Provider search | Paramount content search with empty/no-results/error states. |
@@ -41,7 +41,7 @@ The supplied Smooth Prime 0.1.21 list is the feature reference. Paramount retain
 | Background visible-title progress refresh | Selected/visible playable IDs refresh with throttling; exact content ID and profile checks prevent mixing titles or profiles. |
 | Trailer/sibling-episode protection | Preview plans cannot checkpoint; resume requests use the exact selected ID and reject a different returned ID. |
 | Refresh after playback/final reporting | Local viewing state revises immediately on checkpoint; cloud confirmation updates the visible notice, and visible-title reads refresh the provider position. |
-| Root Back prompt, second press within three seconds, held-Back protection | First distinct root Back shows “push back again to exit.” A second within three seconds exits. Native Back dispatch handles repeats as one press. |
+| Predictable Back and exit | Categories restore their actual parent regardless of menu focus. Root content focuses the top menu; non-Home roots return to Home, then Home exits without confirmation. This 0.7.1 behavior follows the user-requested Android TV guidance review and supersedes the earlier double-Back preference. Native Back dispatch handles a complete press. |
 | Complete diagnostic report, Save/share, original filename | A retained JSONL journal in app-private storage, Settings access, Android document Save and share chooser, and `diagnostic-report.jsonl`. A canceled chooser is not reported as a successful transfer. |
 | History retained through signed updates and diagnostic detail | App data is preserved by in-place signed updates. Records include timestamps/version, stages, attempts, HTTP/timing/redirect structure, parser shape, player events, explicit outcomes and exception locations. |
 | Exclude private diagnostic values | No response bodies, passwords, PINs, codes, cookie/token values, private account IDs or media URLs are logged. Defensive filtering also redacts sensitive key/value pairs and URLs. |

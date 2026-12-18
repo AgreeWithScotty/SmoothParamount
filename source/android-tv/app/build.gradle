@@ -10,8 +10,8 @@ android {
         applicationId 'com.agreewithscotty.smoothparamount'
         minSdk 26
         targetSdk 37
-        versionCode 12
-        versionName '0.7.0-grid-tv'
+        versionCode 13
+        versionName '0.7.1-back-navigation'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     buildFeatures { buildConfig true; compose true }

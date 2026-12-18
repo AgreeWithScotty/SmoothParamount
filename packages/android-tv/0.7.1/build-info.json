@@ -1,0 +1,25 @@
+{
+  "date": "2026-12-18",
+  "version": "0.7.1-back-navigation",
+  "version_code": 13,
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "build_task": ":app:assembleRelease",
+  "signing_certificate_sha256": "a3e97e6e82c6bd02001e76c7870621deae54618f5a504cb5ee44e085ee969bf8",
+  "checksums": {
+    "SmoothParamount-0.7.1-back-navigation.apk": "dceb6915b1f980cf176f2efc9b4538a3a977704d42c36e960c9aa2434f9d93bc",
+    "SmoothParamount-0.7.1-back-navigation-source.zip": "1f894fe18f6835f34f42b688ee01fb03f0c1b94fe7e5a5855fcce32a93439dd1"
+  },
+  "upload_branches": [
+    "main",
+    "testing"
+  ],
+  "navigation_documentation": "docs/BACK_NAVIGATION.md",
+  "changes": [
+    "Back pops nested pages regardless of menu focus",
+    "destination snapshots retain rows, pagination, selection, query and viewport",
+    "abandoned network responses cannot replace current screens",
+    "root Back returns through Home and exits without confirmation",
+    "keyboard, sign-in, profile/PIN and form cancellation restores the correct caller",
+    "nested delete confirmation returns to the profile editor"
+  ]
+}
