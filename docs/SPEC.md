@@ -1,14 +1,10 @@
-# Smooth Paramount 0.6.0
+# Smooth Paramount 0.7.0
 
-Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.6.0-native-tv` (versionCode 11).
+Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.7.0-grid-tv` (versionCode 12).
 
 ## Design
 
-**Magazine.** Each screen is a scrollable spread of artwork, not a text menu and not a hero banner with horizontal rows. Tiles use Paramount+ posters, hero landscapes, title logos, promo art, and channel logos. A repeating spread places one wide feature tile, two tiles stacked beside it, then three smaller tiles, and that pattern continues down the page. The first screen shows the last cached rows immediately, then replaces them from the network without moving focus. A section asks for one page and paints it before the next page. Further pages load when focus nears the end. Home rows, show groups, and genres pick up artwork after the titles are on screen, several requests at once. Portrait tiles are 2:3 and use the poster. Landscape tiles are 16:9 and use the hero or thumbnail. Art is fitted inside the tile, and the title stays visible. Poster requests are 400px wide and landscapes 800px wide.
-
-Type is a heavy sans-serif. The screen title is a masthead. Section names sit in one compact line across the top. Every tile shows its title. On a focused tile one line of meta sits under the title. Focus scales the tile to 1.04 in about 120ms and draws a 3px white outline.
-
-A series page lays the show’s landscape hero full-bleed behind the spread, with the title logo when the service returned one, and season tiles that carry the poster. Episodes are thumbnail tiles. The live guide uses the same tile chrome. Channel logos are fitted inside the tile so the mark stays whole. Margins are 48dp horizontal and 24dp vertical. Poster requests are 400px wide and landscapes 800px wide.
+The native browse screen uses a compact responsive grid: five columns and three complete rows on the ONN standard layout, adjusting to four-to-six columns with available width. A compact masthead and selected-title strip leave most space for titles. Provider artwork is fitted, captions stay visible and a blue outline identifies focus. Saved marks and viewing progress appear on each card. The selected-title strip retains provider logos, text fallback and optional audible previews. Settings and forms use compact single-column rows. Launcher banner, legacy icon and adaptive icon use individualized Smooth Paramount+ serif artwork, a blue mountain/star arc and blue plus.
 
 ## Navigation
 
@@ -50,7 +46,7 @@ Multiple profiles are offered after a real sign-in when the account returns more
 | Collections | Home rows whose model is `promotion` or `brands`, then the hub, then its videos | Try again |
 | Live | Every channel page, then that channel’s listings | A listing without a content id is shown and is not playable |
 | Sports | Sports show group, Sports movies, sports-named channels, sports schedule rows | Whatever subset returned |
-| My List | On-device shelf for the active profile | “Nothing saved on this device” |
+| My List | Native TV watchlist plus encrypted per-profile shelf and pending changes | “Your My List is empty”, or saved rows with Retry My List |
 | In Progress | On-device marks, plus keep-watching when signed in | “Nothing in progress”, or an explicit unrecognized-list row |
 | Search | `contentsearch` for the submitted text | The field and the Search row stay |
 | Series | About, seasons, and non-season sections | “NO_SEASONS” if the menu yields nothing |
@@ -65,18 +61,7 @@ Personalized home carousels that answer `SIGN_IN_REQUIRED` show one row, “Sign
 
 The top masthead is one focus stop. Left and right move between sections and load that section. Down or OK enters the spread on the restored tile. Up on the masthead stays.
 
-Inside a magazine spread, one press moves to a geometric neighbor:
-
-- A tile is to the right only when its left edge is at or past the current tile’s right edge. The same edge rule applies to left, up, and down, so a tile beside a tall feature is not “down” and a tile under the feature is not “right”.
-- Among those tiles, the one whose center is closest wins. A tie takes the lower index.
-- Focus does not wrap. Up from a tile with nothing above returns to the masthead. Left from the feature stays on the feature.
-- The feature is index 0. The tile on its upper right is index 1. The first tile under the feature is index 3, so one Down from the feature lands there and one Up returns to the feature.
-
-Settings, search, diagnostics, and the profile list are a single column. Up and down move one tile. Up from the first tile returns to the masthead.
-
-Channel Up and Channel Down on Live and on a guide move one title in list order, which is the channel order, not the geometric step.
-
-A held D-pad arrives as repeats. Once `repeatCount` is 4 or more, each repeat jumps 6 tiles in reading order (one full spread) and stops at the ends. The spread scrolls so the focused tile stays on screen.
+Inside the grid, Left/Right moves one column in the same row and Up/Down moves one row. Focus does not wrap; Up from the first row returns to the masthead. A short final row clamps to the nearest remaining tile. The grid scrolls only enough to keep the selection visible. Settings, search, diagnostics and profile lists move one row at a time. Channel Up/Down retains channel-list order.
 
 OK on the masthead enters the spread. OK on a tile opens or plays it. Back pops a nested spread, then returns to the masthead, and on the masthead or Welcome it shows the exit prompt; a second distinct press within three seconds exits. Each section remembers its stack and index. The search field and the email and password fields take OK as “show the keyboard”.
 
@@ -88,8 +73,8 @@ onn 4K (Google TV) keys this app handles:
 
 | Key | Action |
 |---|---|
-| `DPAD_UP` / `DPAD_DOWN` | On the masthead, Down enters the spread and Up stays. In the spread, move to the geometric neighbor. Repeats of 4 or more jump 6 tiles. |
-| `DPAD_LEFT` / `DPAD_RIGHT` | On the masthead, the previous or next section. In the spread, the geometric neighbor. No wrap. |
+| `DPAD_UP` / `DPAD_DOWN` | On the masthead, Down enters the spread and Up stays. In the grid, move one row. |
+| `DPAD_LEFT` / `DPAD_RIGHT` | On the masthead, the previous or next section. In the grid, move one column. No wrap. |
 | `DPAD_CENTER`, `ENTER`, `NUMPAD_ENTER` | Activate the focused item. |
 | `BACK` | Player track list, then player, then inspector, then the parent list, then the spine. On Welcome and on the spine, the first Back shows the exit prompt and a second distinct press within three seconds exits; held repeats count once. On the code or password screen, Back cancels and returns to Welcome. A second Back within 40ms is ignored so one press delivered twice cannot pop two screens. |
 | `MEDIA_PLAY_PAUSE`, `MEDIA_PLAY` | In the player, toggle play. On a playable row, start playback (resume when a position exists and the row is not live). |

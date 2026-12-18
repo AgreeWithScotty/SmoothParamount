@@ -15,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.Job
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -77,6 +78,7 @@ interface Browse {
     suspend fun accountAction(action: String, values: Map<String, String>) { throw ApiException("account", "ACTION_UNAVAILABLE", 0) }
     fun preference(key: String) {}
     fun cloudSaved(ref: String): Boolean? = null
+    val libraryNotice: String get() = ""
     fun playbackEvent(stage: String, outcome: String) {}
     fun noteProgress(contentId: String, title: String, image: String, positionMs: Long, finished: Boolean, live: Boolean)
 }
@@ -96,6 +98,10 @@ class AndroidBrowse(context: Context) : Browse {
         private set
     private var revision by mutableStateOf(0)
     private var cloudListIds: Set<String>? = null
+    private val libraryLock = Any()
+    private var libraryWorker: Job? = null
+    override var libraryNotice by mutableStateOf("")
+        private set
     override fun cloudSaved(ref: String): Boolean? { revision; return cloudListIds?.contains(ref) }
     private val refreshed = java.util.concurrent.ConcurrentHashMap<String, Long>()
     override var previewsEnabled by mutableStateOf(preferences.getBoolean("previews", true))
@@ -163,7 +169,11 @@ class AndroidBrowse(context: Context) : Browse {
     }
 
     private val privateScreens = setOf("settings", "account", "profiles", "manage-profiles", "subscription", "devices", "diagnostics", "history", "mine", "progress")
-    override fun cached(load: Load): List<Entry> = if (load.kind in privateScreens) emptyList() else cache.read(load)
+    override fun cached(load: Load): List<Entry> = when (load.kind) {
+        "mine" -> shelf.mine()
+        "progress" -> shelf.watching()
+        else -> if (load.kind in privateScreens) emptyList() else cache.read(load)
+    }
     override fun save(load: Load, rows: List<Entry>) { if (load.kind !in privateScreens) cache.write(load, rows) }
     override suspend fun first(load: Load): Slice = io {
         when (load.kind) {
@@ -226,11 +236,53 @@ class AndroidBrowse(context: Context) : Browse {
         added
     }
     override suspend fun saveEntry(entry: Entry): Boolean = io {
-        val saved = shelf.toggle(entry)
+        val target = if (entry.episodeNumber > 0 && entry.seriesId.isNotBlank()) entry.copy(action = "show", ref = entry.seriesId) else entry
+        val saved = !shelf.isSaved(target.ref)
+        shelf.save(target, saved, client.signedIn)
         persist()
         val check = Shelf().apply { store.read()?.optJSONObject("shelf")?.let { load(it) }; profile(client.account?.optJSONObject("activeProfile")?.optString("id").orEmpty().ifBlank { "device" }) }
-        if (check.isSaved(entry.ref) != saved) throw ApiException("local_my_list", "LOCAL_SAVE_NOT_CONFIRMED", 0)
+        if (check.isSaved(target.ref) != saved) throw ApiException("local_my_list", "LOCAL_SAVE_NOT_CONFIRMED", 0)
+        revision++
+        background.launch { scheduleLibrarySync() }
         saved
+    }
+
+    private fun scheduleLibrarySync() {
+        if (!client.signedIn || shelf.changes().isEmpty() || libraryWorker?.isActive == true) return
+        val profile = shelf.profileKey()
+        libraryWorker = background.launch {
+            libraryNotice = "Syncing My List with Paramount+…"
+            val confirmed = withContext(Dispatchers.IO) {
+                synchronized(libraryLock) {
+                    try {
+                        var rounds = 0
+                        while (shelf.changes().isNotEmpty() && rounds++ < 20) {
+                            for (change in shelf.changes()) {
+                                if (!client.signedIn || shelf.profileKey() != profile) return@synchronized false
+                                val remote = client.myList()
+                                val present = remote.any { it.ref == change.entry.ref }
+                                if (present != change.saved) client.saveMyList(change.entry, present)
+                                if (shelf.profileKey() != profile) return@synchronized false
+                                shelf.acknowledge(change, profile); persist()
+                            }
+                        }
+                        if (shelf.profileKey() == profile) {
+                            val remote = client.myList()
+                            if (!client.signedIn || shelf.profileKey() != profile) return@synchronized false
+                            shelf.cloudSnapshot(remote, profile); cloudListIds = remote.map { it.ref }.toSet(); persist()
+                        }
+                        shelf.changes().isEmpty()
+                    } catch (error: Exception) {
+                        client.playbackEvent("my_list_sync", (error as? ApiException)?.code ?: "REQUEST_FAILED")
+                        false
+                    }
+                }
+            }
+            if (shelf.profileKey() == profile) {
+                libraryNotice = if (confirmed) "" else "Saved on this TV. Paramount+ sync will retry when you open My List."
+                revision++
+            }
+        }
     }
 
     override suspend fun preview(entry: Entry): Plan? = io {
@@ -260,8 +312,10 @@ class AndroidBrowse(context: Context) : Browse {
     }
 
     override suspend fun signOut() = io {
+        libraryWorker?.cancel(); client.cancel(includeAccount = true)
         client.clearAccount()
         shelf.clear()
+        shelf.profile("device")
         savedProfileName = ""
         cache.clear()
         persist()
@@ -304,7 +358,7 @@ class AndroidBrowse(context: Context) : Browse {
         return saved
     }
 
-    override fun isSaved(ref: String): Boolean = shelf.isSaved(ref)
+    override fun isSaved(ref: String): Boolean { revision; return shelf.isSaved(ref) }
     override fun progressOf(ref: String): Long = shelf.position(ref)
     override fun diagnostics(): String = report.read()
     override fun playbackEvent(stage: String, outcome: String) {
@@ -340,11 +394,22 @@ class AndroidBrowse(context: Context) : Browse {
     }
 
     private fun myList(): List<Entry> {
-        val local = shelf.mine().map { it.copy(detail = "Saved on this TV\n" + it.detail) }
-        if (!client.signedIn) return local.ifEmpty { listOf(Entry("Nothing saved on this TV", "Hold OK on a program to save it", "", "none")) }
-        return try { val remote = client.myList(); cloudListIds = remote.map { it.ref }.toSet(); revision++; (local + remote).distinctBy { it.ref }.ifEmpty { listOf(Entry("My List is empty", "Hold OK on a program to save it", "", "none")) } }
-        catch (error: Exception) {
-            local.ifEmpty { listOf(Entry("Nothing saved on this TV", "Hold OK on a program to save it", "", "none")) } + listOf(Entry("Retry Paramount+ My List", "Your saved programs on this TV remain available", "", "retry"), Entry("Reconnect Paramount+ account", "Sign in to refresh cloud account access", action = "connect-cloud"))
+        val empty = listOf(Entry("Your My List is empty", "Hold OK on a movie or show and choose Add to My List.", action = "none"))
+        if (!client.signedIn) return shelf.mine().ifEmpty { empty }
+        val profile = shelf.profileKey()
+        return synchronized(libraryLock) {
+            try {
+                val remote = client.myList()
+                if (shelf.profileKey() != profile) return@synchronized emptyList()
+                shelf.cloudSnapshot(remote, profile); cloudListIds = remote.map { it.ref }.toSet(); persist(); revision++
+                if (shelf.changes().isEmpty()) libraryNotice = ""
+                background.launch { scheduleLibrarySync() }
+                shelf.mine().ifEmpty { empty }
+            } catch (error: Exception) {
+                client.playbackEvent("my_list_refresh", (error as? ApiException)?.code ?: "REQUEST_FAILED")
+                libraryNotice = "Paramount+ could not refresh My List. Your saved titles remain available."
+                shelf.mine().ifEmpty { empty } + Entry("Retry My List", "Refresh saved programs and pending changes", action = "retry")
+            }
         }
     }
 
@@ -390,8 +455,10 @@ class AndroidBrowse(context: Context) : Browse {
     private fun syncProfile() {
         val id = client.account?.optJSONObject("activeProfile")?.optString("id").orEmpty()
         shelf.profile(id.ifBlank { "device" })
+        libraryWorker?.cancel(); libraryWorker = null; libraryNotice = ""
         cloudListIds = null; progressNotice = ""; refreshed.clear()
         revision++
+        background.launch { scheduleLibrarySync() }
     }
 
     @Synchronized private fun persist() {
@@ -400,6 +467,7 @@ class AndroidBrowse(context: Context) : Browse {
             .put("cookies", if (client.signedIn) client.exportCookies() else JSONArray())
             .put("shelf", shelf.toJson())
             .put("profile_name", client.profileName)
+            .put("active_profile", shelf.profileKey())
         store.write(body)
     }
 

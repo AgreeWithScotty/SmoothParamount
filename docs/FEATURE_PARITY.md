@@ -1,11 +1,11 @@
-# Requested TV feature checklist — Smooth Paramount 0.6.0
+# Requested TV feature checklist — Smooth Paramount 0.7.0
 
 The supplied Smooth Prime 0.1.21 list is the feature reference. Paramount retains its own branding, navigation sections and provider protocol. The table describes the native implementation and the provider-specific behavior.
 
 | Requested behavior | Paramount implementation / boundary |
 |---|---|
 | Android TV launcher, remote interface, full-screen, keep awake | Native Compose TV launcher and `FLAG_KEEP_SCREEN_ON`; no web renderer. |
-| Original fonts, artwork and styling | Paramount artwork/title logos and the existing Paramount sans-serif typography; Amazon branding is not copied. |
+| Original fonts, artwork and styling | Provider title artwork/logos, a compact blue-accent grid and individualized Smooth Paramount+ serif launcher art with a mountain and stars. |
 | Provider sign-in, retained session, startup account header, sign-out cleanup | Native Paramount TV activation or email sign-in, authenticated status verification, encrypted retained cookies/profile display name, and cache/session/shelf cleanup on sign-out. |
 | Account area and profile picker, active/kids/PIN indicators | Account navigation at the right of the masthead; current-profile header; active, kids and PIN-required labels from provider profile fields. |
 | Profile PIN entry | Native masked four-digit form and Paramount’s published `isValidParentalControlPIN` operation. Switching is blocked until a required PIN is accepted. The same first-party session transport supports the provider’s PIN validation; a required PIN cannot be bypassed. |
@@ -17,9 +17,9 @@ The supplied Smooth Prime 0.1.21 list is the feature reference. Paramount retain
 | Distinct genre art and further catalog/episode pages | Existing concurrent artwork decoration and forward pagination; a failed additional page now has a retry action. |
 | Provider search | Paramount content search with empty/no-results/error states. |
 | Hold OK and saved-list options | A distinct held OK opens the selected title’s actions without opening the series or starting playback. |
-| Add/remove and verified result | Local saves are written, decrypted and checked before success is displayed. Labels explicitly say “on this TV.” Cloud reads and changes use the retained first-party session, the published mutation and authoritative read-back. The native reconnect form refreshes cloud sign-in when needed. |
-| Selected-program hero, provider logos, small text fallback | The selected title drives the hero; provider logos are preferred and text is the fallback. |
-| Black information column, narrow fade, fitted right-side art | Native left information panel and an 18dp fade at the media edge; artwork and preview surfaces use Fit rather than a cropped zoom. |
+| Add/remove and verified result | One Add/Remove from My List action writes and checks the encrypted per-profile shelf immediately. Native Android TV watchlist routes synchronize typed content IDs and server UUIDs, with read-back; failed changes remain queued and removals stay hidden locally until confirmed. |
+| Selected-program hero, provider logos, small text fallback | A compact selected-title strip shows provider logos or text, with fitted art/preview beside it; the grid retains room for fifteen tiles on the ONN standard layout. |
+| Black information column, narrow fade, fitted right-side art | Compact selected-title information, fitted thumbnail/preview and a responsive four-to-six-column grid; all art remains fitted. |
 | Automatic previews with sound | After a short selection dwell, only a trailer ID or preview URL returned for that title is used; audio is enabled. No guessed or sibling-title preview is substituted. |
 | Artwork until the first frame, and fallback when refused | Art remains under the player until the preview reports its first frame. Failure leaves the art visible. |
 | Preview stop conditions and no progress pollution | Preview is disposed or stopped on navigation, details/dialogs, profile changes, backgrounding and main playback. The preview player never sends viewing checkpoints or progress beacons. |
@@ -52,7 +52,7 @@ The supplied Smooth Prime 0.1.21 list is the feature reference. Paramount retain
 
 Welcome includes native account creation and password recovery. Account adds profile creation/editing/deletion, subscription details, signed-in devices and cloud reconnection. Deletion, sign-out and local-history clearing require an explicit native confirmation. The provider’s billing and device-security email flows are explained on the TV for completion on a phone or computer.
 
-Cloud library requests forward the retained provider cookies only to the exact first-party GraphQL host. They do not initialize an anonymous website context or reject the operation based on a separate website profile query. Published identity sign-in and registration operations are available in native forms, including their published legacy alternatives when the identity operation is unavailable.
+As of 0.7.0, My List uses the native apps-api watchlist contract with the active profile user context. It does not depend on a website GraphQL library session. Other account/profile operations retain their first-party GraphQL transport. Published identity sign-in and registration operations are available in native forms, including their published legacy alternatives when the identity operation is unavailable.
 
 The video surface is secured before decoder/DRM preparation. Normal Widevine and the provider’s output-protection policy are retained. Playback completion offers the next actual available episode, Replay and Return. Autoplay has a cancellable countdown and an independent setting. Episode numbering and provider-returned season availability determine the queue. Default subtitles and per-profile completed viewing history are included.
 

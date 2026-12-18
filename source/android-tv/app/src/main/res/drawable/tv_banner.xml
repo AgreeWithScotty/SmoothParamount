@@ -1,8 +1,1 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="320dp" android:height="180dp" android:viewportWidth="320" android:viewportHeight="180">
-    <path android:fillColor="#12110E" android:pathData="M0,0h320v180h-320z"/>
-    <path android:fillColor="#E2A23A" android:pathData="M28,28h8v124h-8z"/>
-    <path android:fillColor="#F3EEE4" android:pathData="M52,48h168v8h-168z"/>
-    <path android:fillColor="#A89B8C" android:pathData="M52,72h120v6h-120z"/>
-    <path android:fillColor="#F3EEE4" android:pathData="M52,96h148v8h-148z"/>
-    <path android:fillColor="#A89B8C" android:pathData="M52,120h96v6h-96z"/>
-</vector>
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/paramount_tv_banner" android:gravity="fill" android:filter="true"/>

@@ -63,7 +63,7 @@ import com.scotty.paramounttv.catalog.ParamountClient
 import com.scotty.paramounttv.catalog.Plan
 
 private val paper = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 20.sp, color = Color(0xFFF3EEE4))
-private val amber = Color(0xFFE2A23A)
+private val amber = Color(0xFF5C9CFF)
 
 @OptIn(UnstableApi::class)
 @Composable

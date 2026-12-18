@@ -2,11 +2,11 @@
 
 ## Current development build
 
-Version **0.6.0-native-tv** is the native US Paramount+ app for Android TV: Kotlin/Compose screens, remote navigation, retained account sessions, provider browsing and Media3/Widevine playback. This version completes the native account forms, profile management, first-party cloud-library session transport, viewing history, next-episode completion flow and settings. See the [feature map](docs/FEATURE_PARITY.md) and [service implementation](docs/SERVICE.md).
+Version **0.7.0-grid-tv** is the native US Paramount+ app for Android TV: Kotlin/Compose screens, remote navigation, retained account sessions, provider browsing and Media3/Widevine playback. This version replaces My List with the native Android TV watchlist protocol, retains saved changes while disconnected, adds a compact five-column browse grid and introduces individualized Smooth Paramount+ launcher artwork. See the [feature map](docs/FEATURE_PARITY.md) and [service implementation](docs/SERVICE.md).
 
 - [Android TV source and verification limits](source/android-tv/README.md)
-- [Signed test APK](packages/android-tv/0.6.0/SmoothParamount-0.6.0-native-tv.apk)
-- [APK and checksums](packages/android-tv/0.6.0/)
+- [Signed test APK](packages/android-tv/0.7.0/SmoothParamount-0.7.0-grid-tv.apk)
+- [APK and checksums](packages/android-tv/0.7.0/)
 
 Uploads are authorized for main and existing testing only. No release branch, public release, Pages change or publication workflow dispatch is included. Only these upload rules are shared with the other Android apps.
 
@@ -25,7 +25,7 @@ Updates go `main` -> `testing` -> `release`, never straight to `release`.
 
 Pages: https://agreewithscotty.github.io/SmoothParamount/
 
-These release URLs stay empty until **Update repository** publishes an APK. Commit the signed file as `packages/android-tv/<version>/*.apk` or `dist/SmoothParamount-<version>.apk` on `testing` or `release`.
+The existing testing download address is the fixed testing-channel alias. Publication workflows are separate from source/build uploads. Commit the signed file as `packages/android-tv/<version>/*.apk` or `dist/SmoothParamount-<version>.apk` on `testing` or `release`.
 
 ## Install with Downloader
 

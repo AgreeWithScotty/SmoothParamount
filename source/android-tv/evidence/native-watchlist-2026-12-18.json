@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-18",
+  "reference": "Installed Paramount+ Android TV app, static Retrofit contracts and serialization field definitions only",
+  "provider_package": "com.cbs.ott",
+  "provider_version": "17.6.0",
+  "reference_apk_sha256": "b79dd644a2fc34bcd89955b75b65b4c45dd838276eb0421a972c7833a531873d",
+  "native_watchlist": {
+    "read": "GET /apps-api/{version}/androidtv/user/watchlist.json",
+    "add": "POST /apps-api/{version}/androidtv/user/watchlist/add.json",
+    "remove": "POST /apps-api/v3.1/androidtv/user/watchlist/remove.json",
+    "versions": [
+      "v3.1",
+      "v3.0"
+    ],
+    "common_query": [
+      "userId",
+      "at",
+      "locale"
+    ],
+    "read_query": [
+      "start",
+      "rows"
+    ],
+    "typed_add_keys": [
+      "movieContentId",
+      "showId",
+      "channelSlug"
+    ],
+    "remove_key": "watchListUUID",
+    "remove_id_source": "Typed exists response watchList.uuidId; watchList[].watchListId is retained as the provider-returned fallback",
+    "response_array": "watchList",
+    "row_fields": [
+      "content_type",
+      "content",
+      "watchListId",
+      "uuidId"
+    ],
+    "exists": "GET /apps-api/{version}/androidtv/user/watchlist/{movie|show|channel}/{id}/exists.json"
+  },
+  "implementation": "Retained native TV session. Encrypted per-profile library snapshots and pending desired-state changes. Read-back confirms cloud writes. No website GraphQL dependency for My List."
+}

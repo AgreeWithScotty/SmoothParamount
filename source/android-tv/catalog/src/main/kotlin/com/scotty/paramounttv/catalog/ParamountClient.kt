@@ -51,6 +51,7 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
         cookies.cookieStore.removeAll()
         liveFallbacks.clear()
         dmaTokens.clear()
+        watchListKeys.clear()
         verifiedAt = 0L
     }
 
@@ -454,25 +455,69 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
         return body.optLong("mediaTime").coerceAtLeast(0) * 1000
     }
 
-    fun myList(): List<Entry> {
-        refreshSession()
-        val result = graph("query myListConfig { myListConfig { watchListId content_type uuidId title thumbnail content { slug title isKidsContent } } }", JSONObject(), "my_list_read")
-        val list = result.optJSONArray("myListConfig") ?: throw ApiException("my_list_read", "UNRECOGNIZED_MY_LIST", 0)
-        return (0 until list.length()).mapNotNull { i ->
-            val row = list.optJSONObject(i) ?: return@mapNotNull null
-            val id = row.text("uuidId").ifBlank { row.optJSONObject("content")?.text("slug").orEmpty() }
-            if (id.isBlank()) return@mapNotNull null
-            Entry(row.text("title"), "My List", row.text("thumbnail"), if (row.text("content_type").contains("show", true)) "show" else "play", id)
+    private var watchListVersion = "v3.1"
+    private val watchListKeys = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun watchListUser(): String = account?.optJSONObject("activeProfile")?.text("userId")?.takeIf { it.isNotBlank() }
+        ?: throw ApiException("my_list_read", "SIGN_IN_REQUIRED", 0)
+
+    private fun watchListRequest(path: String, query: Map<String, String>, write: Boolean = false): JSONObject {
+        fun request(version: String): JSONObject = exchange("$API/$version/androidtv/user/$path.json", query, if (write) "POST" else "GET", null, if (write) "my_list_write" else "my_list_read", true, false)
+        return try { request(watchListVersion) } catch (error: ApiException) {
+            if (watchListVersion != "v3.1" || error.http !in setOf(404, 405)) throw error
+            watchListVersion = "v3.0"; request(watchListVersion)
         }
     }
 
-    /** Published Paramount web operation; success is followed by an authoritative read. */
+    fun myList(): List<Entry> {
+        refreshSession()
+        val user = watchListUser()
+        val keys = HashMap<String, String>()
+        val items = ArrayList<Entry>()
+        var start = 0
+        repeat(80) {
+            val body = watchListRequest("watchlist", mapOf("userId" to user, "start" to start.toString(), "rows" to "40"))
+            val rows = body.optJSONArray("watchList") ?: throw ApiException("my_list_read", "WATCHLIST_NOT_RETURNED", 0)
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: continue
+                val content = row.optJSONObject("content") ?: continue
+                val kind = row.text("contentType").ifBlank { row.text("content_type") }.lowercase()
+                val entry = when {
+                    kind.contains("show") -> showEntry(content)
+                    kind.contains("movie") -> videoEntry(content) ?: videoEntry(JSONObject(content.toString()).apply { remove("movieContent") })
+                    kind.contains("channel") -> content.text("slug").takeIf { it.isNotBlank() }?.let { slug -> Entry(content.text("channelName").ifBlank { content.text("title") }, "Live channel", filesUrl(content.text("filePathLogo")), "guide", slug) }
+                    else -> null
+                } ?: continue
+                items += entry
+                row.text("watchListId").ifBlank { row.text("watchlistId") }.takeIf { it.isNotBlank() }?.let { keys[entry.ref] = it }
+            }
+            start += rows.length()
+            val total = body.optInt("total", start)
+            if (start >= total || rows.length() < 40) {
+                watchListKeys.clear(); watchListKeys.putAll(keys)
+                return items.distinctBy { it.ref }
+            }
+        }
+        throw ApiException("my_list_read", "WATCHLIST_PAGINATION_LIMIT", 0)
+    }
+
+    /** Native TV watchlist protocol: typed content IDs on add; server watchlist UUID on remove. */
     fun saveMyList(entry: Entry, wasSaved: Boolean): Boolean {
         refreshSession()
-        val query = "mutation ToggleMyListStatus(\u0024isInWatchlist:Boolean,\u0024contentType:String,\u0024contentId:String){toggleMyListStatus(isInWatchlist:\u0024isInWatchlist,contentType:\u0024contentType,contentId:\u0024contentId){success message}}"
-        val vars = JSONObject().put("isInWatchlist", wasSaved).put("contentType", if (entry.action == "show") "SHOW" else "MOVIE").put("contentId", safeToken(entry.ref))
-        val result = graph(query, vars, "my_list_write").optJSONObject("toggleMyListStatus")
-        if (result?.optBoolean("success") != true) throw ApiException("my_list_write", "MY_LIST_WRITE_REJECTED", 0)
+        val user = watchListUser()
+        if (wasSaved) {
+            val kind = if (entry.action == "show") "show" else if (entry.action == "guide") "channel" else "movie"
+            val version = if (kind == "channel") "v3.1" else "v3.0"
+            val exists = get("/$version/androidtv/user/watchlist/$kind/${safeToken(entry.ref)}/exists.json", mapOf("userId" to user), "my_list_read")
+            if (exists.optBoolean("foundWatchList") || exists.optBoolean("watchListFound")) {
+                val uuid = exists.optJSONObject("watchList")?.text("uuidId")?.takeIf { it.isNotBlank() } ?: watchListKeys[entry.ref]
+                    ?: throw ApiException("my_list_write", "WATCHLIST_ENTRY_NOT_FOUND", 0)
+                exchange("$API/v3.1/androidtv/user/watchlist/remove.json", mapOf("userId" to user, "watchListUUID" to uuid), "POST", null, "my_list_write", true, false)
+            }
+        } else {
+            val key = if (entry.action == "show") "showId" else if (entry.action == "guide") "channelSlug" else "movieContentId"
+            watchListRequest("watchlist/add", mapOf("userId" to user, key to safeToken(entry.ref)), true)
+        }
         val present = myList().any { it.ref == entry.ref }
         if (present == wasSaved) throw ApiException("my_list_write", "MY_LIST_WRITE_NOT_CONFIRMED", 0)
         return present
@@ -982,6 +1027,7 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
                 connection.connectTimeout = 15000
                 connection.readTimeout = 20000
                 connection.requestMethod = verb
+                if (stage.startsWith("my_list")) { connection.useCaches = false; connection.setRequestProperty("Cache-Control", "max-age=0") }
                 connection.setRequestProperty("User-Agent", userAgent)
                 connection.setRequestProperty("Accept", "application/json")
                 if (jsonBody != null) {

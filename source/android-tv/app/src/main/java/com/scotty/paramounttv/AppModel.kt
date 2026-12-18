@@ -1,6 +1,7 @@
 package com.scotty.paramounttv
 
 import android.os.SystemClock
+import kotlin.math.sign
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -84,6 +85,8 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     private var lastBack = 0L
     private var loadingMore = false
     private var playbackJob: Job? = null
+    var gridColumns by mutableIntStateOf(5)
+    private var saving: Job? = null
     private val activationChecks = Channel<Unit>(Channel.CONFLATED)
 
     val section: Section get() = Section.entries[spine]
@@ -214,6 +217,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         if (entry == null) return emptyList()
         if (resumeChecking[entry.ref] == true) return listOf("Checking progress", "Cancel")
         val names = ArrayList<String>()
+        val libraryId = if (entry.episodeNumber > 0 && entry.seriesId.isNotBlank()) entry.seriesId else playId(entry)
         val playable = entry.action == "play" || (entry.action == "guide" && entry.extra.isNotEmpty())
         if (playable) {
             val id = playId(entry)
@@ -221,19 +225,26 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             if (entry.action != "guide" && entry.extra != "live" && resume) names.add("Resume")
             names.add(if (entry.extra == "live" || entry.action == "guide") "Watch live" else if (resume || resumeFailures[id] == true) "Start over" else "Play")
             if (resumeFailures[id] == true) names.add("Retry progress")
-            names.add(if (browse.isSaved(id)) "Remove from this TV" else "Save on this TV")
+            names.add(if (browse.isSaved(libraryId)) "Remove from My List" else "Add to My List")
         }
         if (entry.action in OPENS) names.add("Open")
-        if (entry.action == "show") names.add(if (browse.isSaved(entry.ref)) "Remove from this TV" else "Save on this TV")
-        if (browse.signedIn && entry.action in listOf("play", "show") && entry.extra != "live") {
-            val series = entry.episodeNumber > 0 && entry.seriesId.isNotBlank()
-            val saved = browse.cloudSaved(if (series) entry.seriesId else entry.ref)
-            names.add(when (saved) { true -> if (series) "Remove series from Paramount+ My List" else "Remove from Paramount+ My List"; false -> if (series) "Save series to Paramount+ My List" else "Save to Paramount+ My List"; null -> if (series) "Update series in Paramount+ My List" else "Update Paramount+ My List" })
-        }
+        if (entry.action == "show") names.add(if (browse.isSaved(entry.ref)) "Remove from My List" else "Add to My List")
         return names
     }
 
     fun selected(): Entry? = rows.getOrNull(if (gate == Gate.Profiles) gateIndex else listIndex)
+
+    fun chooseSection(index: Int) {
+        if (index !in Section.entries.indices || gate != Gate.App) return
+        remember(); spine = index; restore(Section.entries[index])
+    }
+
+    fun chooseRow(index: Int) {
+        if (index !in rows.indices || stack.isEmpty()) return
+        stack[stack.lastIndex] = stack.last().copy(index = index)
+        pane = Pane.List; inspector = 0; maybeMore(index)
+        open(selected())
+    }
 
     fun chooseInspector(index: Int) {
         inspector = index
@@ -273,20 +284,12 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     private fun moveList(delta: Int) {
         if (rows.isEmpty() || stack.isEmpty()) return
         val frame = stack.last()
-        val next = if (linearPage() || kotlin.math.abs(delta) > 1) {
-            if (delta < 0 && frame.index == 0) {
-                pane = Pane.Spine
-                return
-            }
-            (frame.index + delta).coerceIn(0, rows.lastIndex)
-        } else {
-            val direction = if (delta > 0) com.scotty.paramounttv.catalog.Direction.Down else com.scotty.paramounttv.catalog.Direction.Up
-            com.scotty.paramounttv.catalog.neighbor(com.scotty.paramounttv.catalog.spreadSlots(rows.size), frame.index, direction)
-                ?: if (delta < 0) {
-                    pane = Pane.Spine
-                    return
-                } else frame.index
+        val step = if (linearPage()) delta else delta.sign * gridColumns
+        if (step < 0 && (linearPage() && frame.index == 0 || !linearPage() && frame.index < gridColumns)) {
+            pane = Pane.Spine
+            return
         }
+        val next = (frame.index + step).coerceIn(0, rows.lastIndex)
         stack[stack.lastIndex] = frame.copy(index = next)
         inspector = 0
         maybeMore(next)
@@ -295,12 +298,17 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     private fun nudge(direction: com.scotty.paramounttv.catalog.Direction) {
         if (rows.isEmpty() || stack.isEmpty() || pane != Pane.List || linearPage()) return
         val frame = stack.last()
-        val next = com.scotty.paramounttv.catalog.neighbor(
-            com.scotty.paramounttv.catalog.spreadSlots(rows.size),
-            frame.index,
-            direction,
-        ) ?: return
-        stack[stack.lastIndex] = frame.copy(index = next)
+        val column = frame.index % gridColumns
+        val next = when (direction) {
+            com.scotty.paramounttv.catalog.Direction.Left -> if (column > 0) frame.index - 1 else frame.index
+            com.scotty.paramounttv.catalog.Direction.Right -> if (column < gridColumns - 1 && frame.index < rows.lastIndex) frame.index + 1 else frame.index
+            else -> frame.index
+        }
+        if (next != frame.index) {
+            stack[stack.lastIndex] = frame.copy(index = next)
+            inspector = 0
+            maybeMore(next)
+        }
     }
 
     private fun left() {
@@ -424,7 +432,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             "Resume" -> play(playId(entry), false, entry.title, resume = true)
             "Retry progress" -> openDetails()
             "Remove from Paramount+ My List", "Save to Paramount+ My List", "Update Paramount+ My List", "Remove series from Paramount+ My List", "Save series to Paramount+ My List", "Update series in Paramount+ My List" -> save(entry, true)
-            "Save", "Remove", "Save on this TV", "Remove from this TV" -> {
+            "Save", "Remove", "Save on this TV", "Remove from this TV", "Add to My List", "Remove from My List" -> {
                 val target = if (entry.action == "guide") entry.copy(action = "play", ref = entry.extra, extra = "live", title = entry.title)
                 else entry
                 save(target)
@@ -433,11 +441,16 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     }
 
     private fun save(entry: Entry, cloud: Boolean = false) {
-        scope.launch {
-            status = if (cloud) "Checking Paramount+ My List" else "Saving My List on this TV"
-            try { status = if (cloud) { if (browse.saveCloudEntry(entry)) "Saved to Paramount+ My List" else "Removed from Paramount+ My List" } else { if (browse.saveEntry(entry)) "Saved on this TV" else "Removed from this TV" } }
-            catch (error: Exception) { status = "My List was not confirmed · ${(error as? ApiException)?.code ?: "REQUEST_FAILED"}" }
-            rows = rows.toList()
+        if (saving?.isActive == true) return
+        saving = scope.launch {
+            try {
+                val added = browse.saveEntry(entry)
+                val notice = if (added) "Added to My List" else "Removed from My List"
+                if (pageKind == "mine") reload() else rows = rows.toList()
+                status = notice
+                inspector = inspector.coerceIn(0, (actionsFor(selected()).size - 1).coerceAtLeast(0))
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) { status = "Could not save My List. Try again." }
         }
     }
 
@@ -600,6 +613,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         browse.cancel()
         val saved = browse.cached(current.load)
         rows = saved
+        if (saved.isNotEmpty()) stack[stack.lastIndex] = current.copy(index = current.index.coerceIn(0, saved.lastIndex))
         status = ""
         job = scope.launch {
             try {

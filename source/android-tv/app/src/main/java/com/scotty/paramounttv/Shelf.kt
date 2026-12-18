@@ -9,6 +9,30 @@ class Shelf {
     private var profile = "device"
     private val saved = HashMap<String, HashMap<String, JSONObject>>()
     private val watching = HashMap<String, HashMap<String, JSONObject>>()
+    private val cloud = HashMap<String, HashMap<String, JSONObject>>()
+    private val pending = HashMap<String, HashMap<String, JSONObject>>()
+
+    data class Change(val entry: Entry, val saved: Boolean)
+    @Synchronized fun profileKey(): String = profile
+    @Synchronized fun save(entry: Entry, desired: Boolean, synchronize: Boolean) {
+        val list = saved.getOrPut(profile) { LinkedHashMap() }
+        if (desired) list[entry.ref] = record(entry, 0) else list.remove(entry.ref)
+        if (synchronize) pending.getOrPut(profile) { LinkedHashMap() }[entry.ref] = record(entry, 0).put("desired", desired)
+        else if (!desired) cloud[profile]?.remove(entry.ref)
+    }
+    @Synchronized fun cloudSnapshot(rows: List<Entry>, expectedProfile: String = profile) {
+        if (profile != expectedProfile) return
+        cloud[profile] = LinkedHashMap<String, JSONObject>().apply { rows.forEach { put(it.ref, record(it, 0)) } }
+    }
+    @Synchronized fun changes(): List<Change> = pending[profile]?.values?.map { Change(entry(it), it.optBoolean("desired")) } ?: emptyList()
+    @Synchronized fun acknowledge(change: Change, expectedProfile: String = profile) {
+        if (profile != expectedProfile) return
+        val row = pending[profile]?.get(change.entry.ref) ?: return
+        if (row.optBoolean("desired") != change.saved) return
+        pending[profile]?.remove(change.entry.ref)
+        if (change.saved) cloud.getOrPut(profile) { LinkedHashMap() }[change.entry.ref] = record(change.entry, 0)
+        else cloud[profile]?.remove(change.entry.ref)
+    }
 
     @Synchronized fun profile(id: String) { profile = id.ifBlank { "device" } }
 
@@ -24,9 +48,15 @@ class Shelf {
         return true
     }
 
-    @Synchronized fun isSaved(ref: String): Boolean = saved[profile]?.containsKey(ref) == true
+    @Synchronized fun isSaved(ref: String): Boolean = pending[profile]?.get(ref)?.optBoolean("desired")
+        ?: (saved[profile]?.containsKey(ref) == true || cloud[profile]?.containsKey(ref) == true)
 
-    @Synchronized fun mine(): List<Entry> = saved[profile]?.values?.map { entry(it) } ?: emptyList()
+    @Synchronized fun mine(): List<Entry> {
+        val rows = LinkedHashMap<String, JSONObject>()
+        cloud[profile]?.let { rows.putAll(it) }; saved[profile]?.let { rows.putAll(it) }
+        pending[profile]?.forEach { (id, value) -> if (value.optBoolean("desired")) rows[id] = value else rows.remove(id) }
+        return rows.values.map { entry(it) }
+    }
 
     @Synchronized fun watching(): List<Entry> = watching[profile]?.values?.filter { !it.optBoolean("finished") && it.optLong("position") > 0 }?.map { entry(it) } ?: emptyList()
     @Synchronized fun history(): List<Entry> = watching[profile]?.values?.filter { it.optBoolean("finished") || it.optLong("position") > 0 }?.sortedByDescending { it.optLong("watchedAt") }?.map { entry(it) } ?: emptyList()
@@ -52,15 +82,17 @@ class Shelf {
         list[entry.ref] = record(entry, positionMs).put("finished", finished).put("watchedAt", System.currentTimeMillis())
     }
 
-    @Synchronized fun toJson(): JSONObject = JSONObject().put("saved", dump(saved)).put("watching", dump(watching))
+    @Synchronized fun toJson(): JSONObject = JSONObject().put("saved", dump(saved)).put("watching", dump(watching)).put("cloud", dump(cloud)).put("pending", dump(pending))
 
     @Synchronized fun load(json: JSONObject) {
-        saved.clear(); watching.clear()
+        saved.clear(); watching.clear(); cloud.clear(); pending.clear()
         readInto(json.optJSONObject("saved"), saved)
         readInto(json.optJSONObject("watching"), watching)
+        readInto(json.optJSONObject("cloud"), cloud)
+        readInto(json.optJSONObject("pending"), pending)
     }
 
-    @Synchronized fun clear() { saved.clear(); watching.clear() }
+    @Synchronized fun clear() { saved.clear(); watching.clear(); cloud.clear(); pending.clear() }
 
     private fun record(entry: Entry, positionMs: Long) = JSONObject()
         .put("title", entry.title)
