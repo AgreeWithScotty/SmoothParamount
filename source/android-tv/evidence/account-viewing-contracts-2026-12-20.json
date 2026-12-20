@@ -1,0 +1,17 @@
+{
+  "date": "2026-12-20",
+  "source": "Installed Paramount Android TV 17.6.0 native API annotations and serialization field names",
+  "device_type": "androidtv",
+  "requests": {
+    "history": "/apps-api/v3.0/androidtv/video/streams/history.json",
+    "series_history": "/apps-api/v3.0/androidtv/video/show/{showId}/streams/history.json",
+    "continue_watching": "/apps-api/v3.1/androidtv/video/keepwatching/watch-history.json",
+    "next_episode": "/apps-api/v3.0/androidtv/continuousplay/shows/{showId}/content/{contentId}/nextEpisode.json"
+  },
+  "history_fields": ["history", "count", "success", "contentId", "contentTitle", "medTime", "timestamp", "hasWatched", "canModel"],
+  "continue_fields": ["keepWatching", "carousel", "count", "totalCount", "currentEpisodeCANModel", "nextEpisodeCANModel", "hasFinishedCurrentEpisode", "medTime", "timestamp"],
+  "next_episode_fields": ["nextVideo", "showAssets"],
+  "end_cue": "VideoDataDto.endCreditsChapterTime",
+  "transport": "Existing first-party native account session, active-profile user context, no-cache reads",
+  "scope": "Protocol/field contract evidence; contains no account responses, credentials, cookies, profile IDs or watched titles"
+}

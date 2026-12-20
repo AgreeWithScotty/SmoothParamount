@@ -445,7 +445,12 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             "devices" -> push(Load("devices"), "Signed-in devices")
             "help" -> push(Load("help"), "Help and support")
             "history" -> push(Load("history"), "Viewing history")
-            "clear-history" -> openForm(NativeForm("Clear viewing history?", "Remove this profile’s viewing positions and completed marks saved on this TV?", "clear-history", emptyList(), "Clear history"))
+            "refresh-history" -> scope.launch {
+                status = "Refreshing Paramount+ history"
+                browse.syncAccountViewing(true)
+                if (pageKind in setOf("history", "progress", "settings", "account")) reload() else status = browse.accountViewingNotice
+            }
+            "clear-history" -> openForm(NativeForm("Clear local viewing history?", "Clear playback history recorded by this app on this TV? Imported Paramount+ account history stays visible.", "clear-history", emptyList(), "Clear local history"))
             "new-profile" -> profileForm(null)
             "edit-profile" -> profileForm(entry)
             "connect-cloud" -> openForm(NativeForm("Reconnect account", "Refresh your Paramount+ cloud account access.", "connect-cloud", listOf(FormField("email", "Email"), FormField("password", "Password", true)), "Sign in"))
@@ -504,7 +509,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     }
 
     private fun openDetails() {
-        val entry = episodeContext(selected() ?: return)
+        val entry = browse.playbackEntry(episodeContext(selected() ?: return))
         detailEntry = entry
         pane = Pane.Inspector; inspector = 0
         if (entry.action != "play" || entry.extra == "live" || !browse.signedIn) return
@@ -550,6 +555,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     }
 
     fun playNextEpisode() {
+        if (player == null && playbackJob?.isActive == true) return
         val next = nextEpisode ?: return
         val load = nextEpisodeLoad
         val seasonRows = nextEpisodeRows
@@ -593,12 +599,12 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         playbackJob = scope.launch {
             status = "Requesting playback"
             try {
-                val entry = (source ?: selected())?.let { episodeContext(it, if (source == null) stack.lastOrNull()?.load?.takeIf { frame -> frame.kind == "episodes" } else playbackLoad) }
+                val entry = (source ?: selected())?.let { browse.playbackEntry(episodeContext(it, if (source == null) stack.lastOrNull()?.load?.takeIf { frame -> frame.kind == "episodes" } else playbackLoad)) }
                 playbackEntry = entry
                 if (source == null) playbackLoad = stack.lastOrNull()?.load?.takeIf { it.kind == "episodes" }
                 nextEpisode = null
                 nextEpisodeLoad = null; nextEpisodeRows = emptyList(); nextEpisodeState = ""
-                val plan = browse.plan(contentId, resume, live, title).copy(image = entry?.image.orEmpty(), durationMs = entry?.durationMs ?: 0, seriesId = entry?.seriesId.orEmpty(), seasonNumber = entry?.seasonNumber ?: 0, episodeNumber = entry?.episodeNumber ?: 0)
+                val plan = browse.plan(contentId, resume, live, title).copy(image = entry?.image.orEmpty(), durationMs = entry?.durationMs ?: 0, seriesId = entry?.seriesId.orEmpty(), seasonNumber = entry?.seasonNumber ?: 0, episodeNumber = entry?.episodeNumber ?: 0, endCreditsMs = entry?.endCreditsMs ?: 0)
                 playbackRevision++
                 player = plan
                 status = ""
@@ -621,51 +627,46 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     }
 
     private suspend fun findNextEpisode(current: Entry, knownLoad: Load?, revision: Int) {
-        val id = current.ref
-        fun active() = player?.contentId == id && playbackRevision == revision
-        suspend fun seasonRows(load: Load, series: String): List<Entry> {
-            val episodes = ArrayList<Entry>()
-            val cursors = HashSet<Int>()
-            var page = browse.first(load)
-            repeat(80) {
-                if (!active()) throw CancellationException("Playback destination changed")
-                episodes += page.items.filter { it.action == "play" }.map {
-                    if (series.isNotBlank() && it.seriesId.isNotBlank() && it.seriesId != series)
-                        throw ApiException("next_episode", "EPISODE_SERIES_MISMATCH", 0)
-                    if (it.seasonNumber > 0 && load.extra.toIntOrNull()?.let { number -> number != it.seasonNumber } == true)
-                        throw ApiException("next_episode", "EPISODE_SEASON_MISMATCH", 0)
-                    it.copy(seriesId = it.seriesId.ifBlank { series }, seasonNumber = it.seasonNumber.takeIf { n -> n > 0 } ?: load.extra.toIntOrNull() ?: 0)
-                }
-                val cursor = page.next ?: return episodes.distinctBy { it.ref }
-                if (!cursors.add(cursor)) throw ApiException("next_episode", "PAGINATION_REPEAT", 0)
-                page = browse.more(load, cursor)
-            }
-            throw ApiException("next_episode", "PAGINATION_CAP", 0)
-        }
-        fun ready(next: Entry, load: Load, rows: List<Entry>) {
-            if (!active()) return
-            nextEpisode = next; nextEpisodeLoad = load; nextEpisodeRows = rows; nextEpisodeState = "ready"
-        }
+        fun active() = player?.contentId == current.ref && playbackRevision == revision
         try {
-            val series = current.seriesId.ifBlank { stack.lastOrNull { it.load.kind == "show" }?.load?.ref.orEmpty() }
-            val seasons = if (series.isNotBlank()) browse.first(Load("show", series)).items.filter { it.action == "season" } else emptyList()
-            val load = knownLoad?.takeIf { current.seasonNumber <= 0 || it.extra.toIntOrNull() == current.seasonNumber } ?: seasons.firstOrNull { it.extra.toIntOrNull() == current.seasonNumber }?.let { Load("episodes", it.ref, it.extra) }
-                ?: throw ApiException("next_episode", "EPISODE_SEASON_NOT_RETURNED", 0)
+            val selected = browse.playbackEntry(current)
+            val next = browse.nextEpisode(selected)
             if (!active()) return
-            playbackLoad = load
-            val episodes = seasonRows(load, series)
-            val numbered = episodes.firstOrNull { it.ref == id } ?: throw ApiException("next_episode", "CURRENT_EPISODE_NOT_IN_SEASON", 0)
-            if (series.isNotBlank() && numbered.seriesId.isNotBlank() && numbered.seriesId != series) throw ApiException("next_episode", "EPISODE_SERIES_MISMATCH", 0)
-            val following = if (numbered.episodeNumber > 0) episodes.filter { it.episodeNumber > numbered.episodeNumber }.minByOrNull { it.episodeNumber }
-                else episodes.dropWhile { it.ref != id }.drop(1).firstOrNull()
-            if (following != null) { ready(following, load, episodes); return }
-            for (season in seasons.filter { (it.extra.toIntOrNull() ?: 0) > (load.extra.toIntOrNull() ?: 0) }.sortedBy { it.extra.toIntOrNull() }) {
-                val nextLoad = Load("episodes", season.ref, season.extra)
-                val rows = seasonRows(nextLoad, series)
-                val first = rows.minByOrNull { it.episodeNumber.takeIf { n -> n > 0 } ?: Int.MAX_VALUE } ?: continue
-                ready(first, nextLoad, rows); return
-            }
-            if (active()) nextEpisodeState = "end"
+            if (next == null) { nextEpisodeState = "end"; return }
+            var nextLoad: Load? = knownLoad?.takeIf { it.extra.toIntOrNull() == next.seasonNumber }
+            var nextRows: List<Entry> = emptyList()
+            // Resolve only the screen containing Paramount's chosen ID, never a replacement candidate.
+            try {
+                if (nextLoad == null && next.seriesId.isNotBlank() && next.seasonNumber > 0) {
+                    val seasons = browse.first(Load("show", next.seriesId)).items
+                    val season = seasons.firstOrNull { it.action == "season" && it.extra.toIntOrNull() == next.seasonNumber }
+                    if (season != null) nextLoad = Load("episodes", season.ref, season.extra)
+                }
+                val load = nextLoad
+                if (load != null) {
+                    val rows = ArrayList<Entry>()
+                    val cursors = HashSet<Int>()
+                    var page = browse.first(load)
+                    var complete = false
+                    repeat(80) {
+                        if (!active()) throw CancellationException("Playback destination changed")
+                        if (!complete) {
+                            rows += page.items.map { episodeContext(it, load) }
+                            val cursor = page.next
+                            if (cursor == null) complete = true
+                            else {
+                                if (!cursors.add(cursor)) throw ApiException("next_episode", "PAGINATION_REPEAT", 0)
+                                page = browse.more(load, cursor)
+                            }
+                        }
+                    }
+                    if (!complete) throw ApiException("next_episode", "PAGINATION_CAP", 0)
+                    if (rows.any { it.ref == next.ref }) nextRows = rows.distinctBy { it.action + ":" + it.ref }
+                }
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) { browse.playbackEvent("next_episode_screen", (error as? ApiException)?.code ?: "REQUEST_FAILED") }
+            if (!active()) return
+            nextEpisode = next; nextEpisodeLoad = nextLoad; nextEpisodeRows = nextRows; nextEpisodeState = "ready"
         } catch (error: CancellationException) { throw error }
         catch (error: Exception) {
             if (active()) nextEpisodeState = "failed"

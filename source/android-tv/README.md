@@ -1,8 +1,8 @@
 # Smooth Paramount — Android TV
 
-Version **0.8.0-remote-episodes** is the US Paramount+ client in Kotlin and Jetpack Compose for TV. It uses native Media3 playback and the ONN D-pad. No WebView, browser playback, or official-app handoff is used.
+Version **0.9.0-account-viewing** is the US Paramount+ client in Kotlin and Jetpack Compose for TV. It uses native Media3 playback and the ONN D-pad. No WebView, browser playback, or official-app handoff is used.
 
-Install the APK in [packages/android-tv/0.8.0](../../packages/android-tv/0.8.0/). The application ID remains `com.agreewithscotty.smoothparamount`. This build uses the original local private-preview signing key. The Cursor-built 0.4.2/0.4.3 debug certificate differs; those installations need a fresh install and sign-in. Later builds using the private-preview key can update this build in place.
+Install the APK in [packages/android-tv/0.9.0](../../packages/android-tv/0.9.0/). The application ID remains `com.agreewithscotty.smoothparamount`. This build uses the original local private-preview signing key. The Cursor-built 0.4.2/0.4.3 debug certificate differs; those installations need a fresh install and sign-in. Later builds using the private-preview key can update this build in place.
 
 Activation-code and email sign-in call Paramount+ directly. Account status must return an authenticated profile before login is accepted. The activation code is shown only on the TV; use paramountplus.com/androidtv on your own device. Passwords and activation codes are never saved. Cookies, the local per-profile saved list and viewing history use Android Keystore AES-GCM storage.
 
@@ -47,3 +47,9 @@ Back from a category, series, season or guide pops its actual parent even when t
 All D-pad repeats move one step, the menu scrolls to every section, the final grid row stays put on Down, and vertical title actions no longer treat Left as Back. Focus borders and scrolling cover native choices and long track lists. The keyboard owns text navigation while visible. Standard media controls also work inside the track picker, and held seeking accelerates while preserving pause state.
 
 Next-episode resolution validates actual series/season membership, walks returned pages and carries the new season context into playback. Every episode gets fresh player state and a unique MediaSession. Autoplay uses a cancellable countdown and explicit retry/end-of-series states. Episode/movie cards show watched/current progress, percentage and time left; series cards show the current or last-watched episode. Per-profile completion survives later pause/stop callbacks, and rewatches retain the previous watched mark. Visible cards refresh provider position in batches. Unknown history/duration is not invented. See [the full behavior and documentation map](../../docs/REMOTE_AND_EPISODES.md).
+
+## Paramount account viewing in 0.9.0
+
+Native account and per-series history import hasWatched, positions, timestamps and content metadata; native Keep Watching supplies the current and next episode for the active profile. These synchronize at startup/profile restore, app resume, on series/history screens and through Refresh Paramount+ history. Imported data is retained separately from local checkpoints in the encrypted per-profile shelf. Local-history clearing preserves account imports.
+
+Next-episode selection now uses Paramount’s continuous-play nextEpisode.json response rather than inferred episode order. The supplied endCreditsChapterTime reveals Next episode and Watch credits before playback ends. There is no guessed near-end fallback or custom 15-second completion countdown; enabled Autoplay starts the returned episode when playback ends. See [the native contracts and behavior](../../docs/ACCOUNT_VIEWING.md).

@@ -2,6 +2,8 @@ package com.scotty.paramounttv
 
 import com.scotty.paramounttv.catalog.Entry
 import com.scotty.paramounttv.catalog.Viewing
+import com.scotty.paramounttv.catalog.AccountViewingRecord
+import com.scotty.paramounttv.catalog.AccountContinueWatching
 import org.json.JSONObject
 
 /** Local My List and continue-watching marks for one profile key. */
@@ -11,6 +13,8 @@ class Shelf {
     private val watching = HashMap<String, HashMap<String, JSONObject>>()
     private val cloud = HashMap<String, HashMap<String, JSONObject>>()
     private val pending = HashMap<String, HashMap<String, JSONObject>>()
+    private val accountMarks = HashMap<String, HashMap<String, JSONObject>>()
+    private val accountCursors = HashMap<String, HashMap<String, JSONObject>>()
 
     data class Change(val entry: Entry, val saved: Boolean)
     @Synchronized fun profileKey(): String = profile
@@ -58,32 +62,105 @@ class Shelf {
         return rows.values.map { entry(it) }
     }
 
-    @Synchronized fun watching(): List<Entry> = watching[profile]?.values?.filter { !it.optBoolean("finished") && it.optLong("position") > 0 }?.map { entry(it) } ?: emptyList()
-    @Synchronized fun history(): List<Entry> = watching[profile]?.values?.filter { it.optBoolean("finished") || it.optLong("position") > 0 }?.sortedByDescending { it.optLong("watchedAt") }?.map { entry(it) } ?: emptyList()
+    @Synchronized fun watching(): List<Entry> {
+        val rows = LinkedHashMap<String, Entry>()
+        accountCursors[profile]?.values?.forEach { cursor ->
+            val series = cursor.optString("seriesId")
+            val local = if (series.isBlank()) watching[profile]?.get(cursor.optString("ref")) else localSeries(series)
+            if (local != null && local.optBoolean("pendingProgress") && local.optLong("watchedAt") >= cursor.optLong("watchedAt")) {
+                if (!local.optBoolean("finished")) rows[local.optString("ref")] = entry(local)
+            } else rows[cursor.optString("ref")] = entry(cursor)
+        }
+        val extras = if (accountCursors.containsKey(profile)) watching[profile]?.values?.filter { it.optBoolean("pendingProgress") }.orEmpty() else allMarks()
+        extras.filter { !it.optBoolean("finished") && it.optLong("position") > 0 }.forEach {
+            val series = it.optString("seriesId")
+            if (series.isBlank() || rows.values.none { item -> item.seriesId == series }) rows[it.optString("ref")] = entry(it)
+        }
+        return rows.values.toList()
+    }
+    @Synchronized fun history(): List<Entry> = allMarks().filter { it.optBoolean("watched") || it.optBoolean("finished") || it.optLong("position") > 0 }.sortedByDescending { it.optLong("watchedAt") }.map { entry(it) }
     @Synchronized fun clearHistory() { watching.remove(profile) }
 
-    @Synchronized fun seriesCurrent(series: String): Entry? = watching[profile]?.values
-        ?.filter { it.optString("seriesId") == series && it.optLong("watchedAt") > 0 }
-        ?.maxByOrNull { it.optLong("watchedAt") }?.let { entry(it) }
+    @Synchronized fun seriesCurrent(series: String): Entry? {
+        val cursor = accountCursors[profile]?.get(series)
+        val local = localSeries(series)
+        if (cursor != null && !(local?.optBoolean("pendingProgress") == true && local.optLong("watchedAt") >= cursor.optLong("watchedAt"))) return entry(cursor)
+        return allMarks().filter { it.optString("seriesId") == series && it.optLong("watchedAt") > 0 }.maxByOrNull { it.optLong("watchedAt") }?.let { entry(it) }
+    }
+
+    @Synchronized fun importHistory(records: List<AccountViewingRecord>, expectedProfile: String) {
+        if (profile != expectedProfile) return
+        val target = accountMarks.getOrPut(profile) { LinkedHashMap() }
+        records.forEach { row ->
+            val previous = target[row.entry.ref]
+            val watched = row.watched ?: previous?.optBoolean("watched") ?: false
+            target[row.entry.ref] = record(row.entry, row.positionMs ?: previous?.optLong("position") ?: 0)
+                .put("finished", row.watched ?: previous?.optBoolean("finished") ?: false)
+                .put("watched", watched || previous?.optBoolean("watched") == true)
+                .put("watchedAt", maxOf(row.timestampMs, previous?.optLong("watchedAt") ?: 0)).put("account", true)
+        }
+    }
+
+    @Synchronized fun importContinue(rows: List<AccountContinueWatching>, expectedProfile: String) {
+        if (profile != expectedProfile) return
+        importHistory(rows.map { it.current }, expectedProfile)
+        val cursors = LinkedHashMap<String, JSONObject>()
+        rows.forEach { row ->
+            val current = row.current
+            val target = if (current.watched == true) row.next ?: current.entry else current.entry
+            if (current.watched != true || row.next != null) {
+                val cursor = record(target, if (target.ref == current.entry.ref) current.positionMs ?: 0 else 0)
+                    .put("finished", false).put("watched", accountMarks[profile]?.get(target.ref)?.optBoolean("watched") == true)
+                    .put("watchedAt", current.timestampMs).put("account", true).put("accountNext", target.ref != current.entry.ref)
+                cursors[target.seriesId.ifBlank { target.ref }] = cursor
+            }
+        }
+        accountCursors[profile] = cursors
+    }
+
+    private fun localSeries(series: String): JSONObject? = watching[profile]?.values?.filter { it.optString("seriesId") == series }?.maxByOrNull { it.optLong("watchedAt") }
+    private fun bestMark(ref: String): JSONObject? {
+        val local = watching[profile]?.get(ref)
+        val history = accountMarks[profile]?.get(ref)
+        val cursor = accountCursors[profile]?.values?.firstOrNull { it.optString("ref") == ref }
+        val remote = if (cursor != null && cursor.optLong("watchedAt") >= (history?.optLong("watchedAt") ?: 0)) cursor else history
+        if (local == null) return remote
+        if (remote == null) return local
+        if (local.optBoolean("pendingProgress") && local.optLong("watchedAt") >= remote.optLong("watchedAt")) return local
+        return if (remote.optLong("watchedAt") > local.optLong("watchedAt") || remote.optLong("positionFetchedAt") > local.optLong("watchedAt")) remote else local
+    }
+    private fun allMarks(): List<JSONObject> = ((watching[profile]?.keys ?: emptySet()) + (accountMarks[profile]?.keys ?: emptySet())).mapNotNull { bestMark(it) }
 
     @Synchronized fun mergeRemote(entry: Entry, position: Long, expectedProfile: String = profile) {
         if (profile != expectedProfile) return
-        val list = watching.getOrPut(profile) { LinkedHashMap() }
+        val list = accountMarks.getOrPut(profile) { LinkedHashMap() }
         val previous = list[entry.ref]
         val complete = entry.copy(durationMs = maxOf(entry.durationMs, previous?.optLong("duration") ?: 0), image = entry.image.ifBlank { previous?.optString("image").orEmpty() }, backdrop = entry.backdrop.ifBlank { previous?.optString("backdrop").orEmpty() }, logo = entry.logo.ifBlank { previous?.optString("logo").orEmpty() }, seriesId = entry.seriesId.ifBlank { previous?.optString("seriesId").orEmpty() }, seasonNumber = entry.seasonNumber.takeIf { it > 0 } ?: previous?.optInt("seasonNumber") ?: 0, episodeNumber = entry.episodeNumber.takeIf { it > 0 } ?: previous?.optInt("episodeNumber") ?: 0)
-        val local = previous?.optBoolean("pendingProgress") == true
         val atEnd = complete.durationMs > 0 && position >= complete.durationMs
-        val finished = if (local || position == 0L) previous?.optBoolean("finished") == true else atEnd
-        list[entry.ref] = record(complete, if (local || finished && position == 0L) previous?.optLong("position") ?: position else position)
+        val finished = if (position == 0L) previous?.optBoolean("finished") == true else atEnd
+        list[entry.ref] = record(complete, if (finished && position == 0L) previous?.optLong("position") ?: position else position)
             .put("finished", finished).put("watched", finished || previous?.optBoolean("watched") == true || previous?.optBoolean("finished") == true)
-            .put("pendingProgress", local).put("watchedAt", previous?.optLong("watchedAt") ?: 0)
+            .put("positionFetchedAt", System.currentTimeMillis()).put("watchedAt", previous?.optLong("watchedAt") ?: 0).put("account", true)
+        accountCursors[profile]?.values?.filter { it.optString("ref") == entry.ref && !it.optBoolean("accountNext") }?.forEach {
+            it.put("position", position).put("positionFetchedAt", System.currentTimeMillis())
+        }
     }
 
-    @Synchronized fun position(ref: String): Long = watching[profile]?.get(ref)?.optLong("position") ?: 0L
+    @Synchronized fun position(ref: String): Long = bestMark(ref)?.optLong("position") ?: 0L
+    @Synchronized fun enrich(source: Entry): Entry {
+        val stored = bestMark(source.ref)?.let { entry(it) } ?: return source
+        return source.copy(durationMs = maxOf(source.durationMs, stored.durationMs), seriesId = source.seriesId.ifBlank { stored.seriesId },
+            seasonNumber = source.seasonNumber.takeIf { it > 0 } ?: stored.seasonNumber,
+            episodeNumber = source.episodeNumber.takeIf { it > 0 } ?: stored.episodeNumber,
+            endCreditsMs = source.endCreditsMs.takeIf { it > 0 } ?: stored.endCreditsMs)
+    }
     @Synchronized fun pendingProgress(ref: String): Boolean = watching[profile]?.get(ref)?.optBoolean("pendingProgress") == true
+    @Synchronized fun isAccountNext(ref: String): Boolean = bestMark(ref)?.optBoolean("accountNext") == true
     @Synchronized fun viewing(ref: String, duration: Long = 0): Viewing {
-        val mark = watching[profile]?.get(ref) ?: return Viewing(durationMs = duration)
-        return Viewing(mark.optLong("position"), maxOf(duration, mark.optLong("duration")), mark.optBoolean("finished"), true, mark.optBoolean("watched", mark.optBoolean("finished")))
+        val mark = bestMark(ref) ?: return Viewing(durationMs = duration)
+        val local = watching[profile]?.get(ref)
+        val watched = mark.optBoolean("watched", mark.optBoolean("finished")) || accountMarks[profile]?.get(ref)?.optBoolean("watched") == true || local?.optBoolean("watched") == true || local?.optBoolean("finished") == true
+        return Viewing(mark.optLong("position"), maxOf(duration, mark.optLong("duration")), mark.optBoolean("finished"), true, watched)
     }
 
     @Synchronized fun note(entry: Entry, positionMs: Long, finished: Boolean, reason: String = "checkpoint") {
@@ -93,7 +170,7 @@ class Shelf {
         val previous = list[entry.ref]
         val complete = entry.copy(durationMs = maxOf(entry.durationMs, previous?.optLong("duration") ?: 0), image = entry.image.ifBlank { previous?.optString("image").orEmpty() }, backdrop = entry.backdrop.ifBlank { previous?.optString("backdrop").orEmpty() }, logo = entry.logo.ifBlank { previous?.optString("logo").orEmpty() })
         val ended = finished || (previous?.optBoolean("finished") == true && reason !in setOf("start", "seek"))
-        val watched = ended || previous?.optBoolean("watched") == true || previous?.optBoolean("finished") == true
+        val watched = ended || previous?.optBoolean("watched") == true || previous?.optBoolean("finished") == true || accountMarks[profile]?.get(entry.ref)?.optBoolean("watched") == true
         list[entry.ref] = record(complete, positionMs.coerceAtLeast(0)).put("finished", ended).put("watched", watched)
             .put("pendingProgress", true).put("watchedAt", System.currentTimeMillis())
     }
@@ -101,20 +178,25 @@ class Shelf {
     @Synchronized fun acknowledgeProgress(ref: String, position: Long, expectedProfile: String) {
         if (profile != expectedProfile) return
         val mark = watching[profile]?.get(ref) ?: return
-        if (mark.optLong("position") == position) mark.put("pendingProgress", false)
+        if (mark.optLong("position") == position) {
+            mark.put("pendingProgress", false); accountMarks[profile]?.get(ref)?.remove("positionFetchedAt")
+            accountCursors[profile]?.values?.filter { it.optString("ref") == ref }?.forEach { it.remove("positionFetchedAt") }
+        }
     }
 
-    @Synchronized fun toJson(): JSONObject = JSONObject().put("saved", dump(saved)).put("watching", dump(watching)).put("cloud", dump(cloud)).put("pending", dump(pending))
+    @Synchronized fun toJson(): JSONObject = JSONObject().put("saved", dump(saved)).put("watching", dump(watching)).put("cloud", dump(cloud)).put("pending", dump(pending)).put("accountMarks", dump(accountMarks)).put("accountCursors", dump(accountCursors))
 
     @Synchronized fun load(json: JSONObject) {
-        saved.clear(); watching.clear(); cloud.clear(); pending.clear()
+        saved.clear(); watching.clear(); cloud.clear(); pending.clear(); accountMarks.clear(); accountCursors.clear()
         readInto(json.optJSONObject("saved"), saved)
         readInto(json.optJSONObject("watching"), watching)
         readInto(json.optJSONObject("cloud"), cloud)
         readInto(json.optJSONObject("pending"), pending)
+        readInto(json.optJSONObject("accountMarks"), accountMarks)
+        readInto(json.optJSONObject("accountCursors"), accountCursors)
     }
 
-    @Synchronized fun clear() { saved.clear(); watching.clear(); cloud.clear(); pending.clear() }
+    @Synchronized fun clear() { saved.clear(); watching.clear(); cloud.clear(); pending.clear(); accountMarks.clear(); accountCursors.clear() }
 
     private fun record(entry: Entry, positionMs: Long) = JSONObject()
         .put("title", entry.title)
@@ -128,12 +210,13 @@ class Shelf {
         .put("backdrop", entry.backdrop)
         .put("logo", entry.logo)
         .put("seriesId", entry.seriesId).put("seasonNumber", entry.seasonNumber).put("episodeNumber", entry.episodeNumber)
+        .put("endCreditsMs", entry.endCreditsMs)
 
     private fun entry(json: JSONObject): Entry {
         val position = json.optLong("position")
         val ref = json.optString("ref")
         val detail = if (json.optBoolean("finished")) "Watched" else if (position > 0) viewing(ref, json.optLong("duration")).label else json.optString("detail")
-        return Entry(json.optString("title"), detail, json.optString("image"), json.optString("action", "play"), ref, json.optString("extra"), json.optString("backdrop"), json.optString("logo"), json.optLong("duration"), viewing = viewing(ref, json.optLong("duration")), seriesId = json.optString("seriesId"), seasonNumber = json.optInt("seasonNumber"), episodeNumber = json.optInt("episodeNumber"))
+        return Entry(json.optString("title"), detail, json.optString("image"), json.optString("action", "play"), ref, json.optString("extra"), json.optString("backdrop"), json.optString("logo"), json.optLong("duration"), viewing = viewing(ref, json.optLong("duration")), seriesId = json.optString("seriesId"), seasonNumber = json.optInt("seasonNumber"), episodeNumber = json.optInt("episodeNumber"), endCreditsMs = json.optLong("endCreditsMs"))
     }
 
     private fun dump(source: Map<String, Map<String, JSONObject>>): JSONObject {

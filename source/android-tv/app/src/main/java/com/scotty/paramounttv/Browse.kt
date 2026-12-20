@@ -29,6 +29,9 @@ import com.scotty.paramounttv.catalog.subscriptionRows
 import com.scotty.paramounttv.catalog.deviceRows
 import com.scotty.paramounttv.catalog.sendDeviceManagementEmail
 import com.scotty.paramounttv.catalog.validateParentPin
+import com.scotty.paramounttv.catalog.accountHistory
+import com.scotty.paramounttv.catalog.accountContinueWatching
+import com.scotty.paramounttv.catalog.accountNextEpisode
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -71,6 +74,10 @@ interface Browse {
     suspend fun saveCloudEntry(entry: Entry): Boolean = saveEntry(entry)
     fun viewing(entry: Entry): Viewing = entry.viewing
     fun seriesCurrent(entry: Entry): Entry? = null
+    fun playbackEntry(entry: Entry): Entry = entry
+    suspend fun syncAccountViewing(force: Boolean = false) {}
+    suspend fun nextEpisode(entry: Entry): Entry? = null
+    val accountViewingNotice: String get() = ""
     fun checkpoint(plan: Plan, positionMs: Long, durationMs: Long, finished: Boolean, reason: String) {
         if (!plan.preview) noteProgress(plan.contentId, plan.title, plan.image, positionMs, finished, plan.live)
     }
@@ -106,6 +113,11 @@ class AndroidBrowse(context: Context) : Browse {
         private set
     override fun cloudSaved(ref: String): Boolean? { revision; return cloudListIds?.contains(ref) }
     private val refreshed = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val historyLock = Any()
+    private val seriesHistoryAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private var accountHistoryAt = 0L
+    override var accountViewingNotice by mutableStateOf("")
+        private set
     override var previewsEnabled by mutableStateOf(preferences.getBoolean("previews", true))
         private set
     override val reportFile get() = report.file
@@ -190,17 +202,19 @@ class AndroidBrowse(context: Context) : Browse {
             "help" -> Slice(helpRows(), null)
             "history" -> Slice(historyRows(), null)
             "show" -> {
+                syncSeriesHistory(load.ref)
                 val page = client.firstSlice(load)
                 val show = page.items.firstOrNull()
                 Slice(page.items + Entry(if (shelf.isSaved(load.ref)) "Remove series from My List" else "Save series to My List", "", show?.image.orEmpty(), "save-show", load.ref), page.next)
             }
-            else -> client.firstSlice(load)
+            else -> if (load.kind == "home-open" && load.ref.contains("keepwatching", true)) Slice(progress(), null) else client.firstSlice(load)
         }
     }
     override suspend fun more(load: Load, cursor: Int): Slice = io { client.moreSlice(load, cursor) }
     override suspend fun present(kind: String, rows: List<Entry>): List<Entry> = io { client.present(kind, rows) }.map { it.copy(viewing = shelf.viewing(it.ref, it.durationMs)) }
 
     override suspend fun preload() {
+        syncAccountViewing()
         val profile = client.account?.optJSONObject("activeProfile")?.optString("id")
         kotlinx.coroutines.supervisorScope {
             listOf("groups", "genres", "collections", "channels", "sports", "mine", "progress", "search", "settings").map { kind ->
@@ -215,8 +229,50 @@ class AndroidBrowse(context: Context) : Browse {
         return if (local.known) local else entry.viewing.copy(durationMs = maxOf(entry.durationMs, entry.viewing.durationMs))
     }
     override fun seriesCurrent(entry: Entry): Entry? { revision; return if (entry.action == "show") shelf.seriesCurrent(entry.ref) else null }
+    override fun playbackEntry(entry: Entry): Entry = shelf.enrich(entry)
+    override suspend fun nextEpisode(entry: Entry): Entry? = io { client.accountNextEpisode(entry) }
+    override suspend fun syncAccountViewing(force: Boolean) = io { syncAccountHistory(force) }
+
+    private fun syncAccountHistory(force: Boolean = false) {
+        if (!client.signedIn) return
+        val profile = shelf.profileKey()
+        synchronized(historyLock) {
+            if (!force && System.currentTimeMillis() - accountHistoryAt < 60_000) return
+            val failures = ArrayList<String>()
+            try {
+                val records = client.accountHistory()
+                if (shelf.profileKey() != profile) return
+                shelf.importHistory(records, profile)
+            } catch (error: Exception) { failures += "history"; client.playbackEvent("account_history_sync", (error as? ApiException)?.code ?: "REQUEST_FAILED") }
+            try {
+                val rows = client.accountContinueWatching()
+                if (shelf.profileKey() != profile) return
+                shelf.importContinue(rows, profile)
+            } catch (error: Exception) { failures += "continue watching"; client.playbackEvent("account_continue_sync", (error as? ApiException)?.code ?: "REQUEST_FAILED") }
+            if (shelf.profileKey() != profile) return
+            accountHistoryAt = System.currentTimeMillis()
+            accountViewingNotice = if (failures.isEmpty()) "" else "Paramount+ could not refresh ${failures.joinToString(" and ")}. Your saved account data remains available."
+            persist(); revision++
+        }
+    }
+
+    private fun syncSeriesHistory(series: String) {
+        if (!client.signedIn) return
+        val profile = shelf.profileKey()
+        val key = "$profile:$series"
+        if (System.currentTimeMillis() - (seriesHistoryAt[key] ?: 0) < 60_000) return
+        try {
+            val records = client.accountHistory(series)
+            if (shelf.profileKey() != profile) return
+            shelf.importHistory(records, profile); persist(); revision++
+            seriesHistoryAt[key] = System.currentTimeMillis()
+        } catch (error: Exception) {
+            client.playbackEvent("account_series_history", (error as? ApiException)?.code ?: "REQUEST_FAILED")
+        }
+    }
     override suspend fun refreshViewing(rows: List<Entry>) {
         if (!client.signedIn) return
+        syncAccountViewing()
         val profile = client.account?.optJSONObject("activeProfile")?.optString("id").orEmpty()
         withContext(Dispatchers.IO) {
             rows.filter { it.action == "play" && it.extra != "live" && it.ref.isNotBlank() }.distinctBy { it.ref }.take(30).chunked(4).forEach { batch ->
@@ -242,6 +298,7 @@ class AndroidBrowse(context: Context) : Browse {
         if (shelf.pendingProgress(ref)) shelf.position(ref) else remote
     }
     override suspend fun resume(entry: Entry): Long = io {
+        if (shelf.isAccountNext(entry.ref)) return@io 0L
         val profile = shelf.profileKey()
         val position = client.resumePosition(entry.ref)
         if (shelf.profileKey() == profile) { shelf.mergeRemote(entry, position, profile); persist(); revision++ }
@@ -370,7 +427,8 @@ class AndroidBrowse(context: Context) : Browse {
 
     override suspend fun plan(contentId: String, resume: Boolean, live: Boolean, title: String): Plan = io {
         val plan = client.plan(contentId, resume, live, title, shelf.position(contentId))
-        if (resume && !live && shelf.pendingProgress(contentId)) plan.copy(positionMs = shelf.position(contentId)) else plan
+        if (resume && !live && shelf.isAccountNext(contentId)) plan.copy(positionMs = 0)
+        else if (resume && !live && shelf.pendingProgress(contentId)) plan.copy(positionMs = shelf.position(contentId)) else plan
     }
 
     override fun toggleSave(entry: Entry): Boolean {
@@ -392,7 +450,7 @@ class AndroidBrowse(context: Context) : Browse {
 
     override fun checkpoint(plan: Plan, positionMs: Long, durationMs: Long, finished: Boolean, reason: String) {
         if (plan.preview || plan.live) return
-        shelf.note(Entry(plan.title, "", plan.image, "play", plan.contentId, durationMs = durationMs, seriesId = plan.seriesId, seasonNumber = plan.seasonNumber, episodeNumber = plan.episodeNumber), positionMs, finished, reason)
+        shelf.note(Entry(plan.title, "", plan.image, "play", plan.contentId, durationMs = durationMs, seriesId = plan.seriesId, seasonNumber = plan.seasonNumber, episodeNumber = plan.episodeNumber, endCreditsMs = plan.endCreditsMs), positionMs, finished, reason)
         persist(); revision++
         client.playbackEvent("progress_local", "event=$reason position_ms=$positionMs duration_ms=$durationMs finished=$finished")
         val profile = client.account?.optJSONObject("activeProfile")?.optString("id")
@@ -406,16 +464,10 @@ class AndroidBrowse(context: Context) : Browse {
     }
 
     private fun progress(): List<Entry> {
-        val local = shelf.watching()
-        val remote = if (!client.signedIn) emptyList() else try {
-            client.load(Load("keep"))
-        } catch (error: ApiException) {
-            if (error.code == "UNRECOGNIZED_KEEP_WATCHING") {
-                listOf(Entry("Paramount+ continue watching was not recognized", error.code, "", "none"))
-            } else emptyList()
-        }
-        val rows = (local + remote.filter { !shelf.viewing(it.ref, it.durationMs).completed }).distinctBy { it.ref.ifBlank { it.title } }
-        return rows.ifEmpty { listOf(Entry("Nothing in progress", "Playback you start is listed here", "", "none")) }
+        syncAccountHistory()
+        val rows = shelf.watching()
+        return rows.ifEmpty { listOf(Entry("Nothing in progress", "Your Paramount+ profile’s current episodes appear here.", action = "none")) } +
+            if (accountViewingNotice.isNotBlank()) listOf(Entry("Refresh Paramount+ history", accountViewingNotice, action = "refresh-history")) else emptyList()
     }
 
     private fun myList(): List<Entry> {
@@ -452,7 +504,8 @@ class AndroidBrowse(context: Context) : Browse {
             if (hasStoredSession()) rows.add(Entry("Refresh saved sign-in", "Reconnect after a temporary connection failure", action = "retry-account"))
         }
         rows.add(Entry("Diagnostics", "Redacted request log", "", "diagnostics"))
-        rows.add(Entry("Viewing history", "Played and completed programs on this TV", action = "history"))
+        rows.add(Entry("Viewing history", "Watched programs from your Paramount+ profile and this TV", action = "history"))
+        if (client.signedIn) rows.add(Entry("Refresh Paramount+ history", "Import watched history and current episodes from your account", action = "refresh-history"))
         rows.add(Entry("Browsing previews", if (previewsEnabled) "On · with sound" else "Off", "", "toggle-previews"))
         rows.add(Entry("Play next episode automatically", if (autoPlay) "On" else "Off", action = "toggle-autoplay"))
         rows.add(Entry("Subtitles by default", if (subtitlesEnabled) "On" else "Off", action = "toggle-subtitles"))
@@ -461,7 +514,12 @@ class AndroidBrowse(context: Context) : Browse {
         return rows
     }
 
-    private fun historyRows(): List<Entry> = shelf.history().ifEmpty { listOf(Entry("No viewing history", "Programs you play on this TV appear here.", action = "none")) } + Entry("Clear history on this TV", "Your Paramount+ cloud history is managed separately", action = "clear-history")
+    private fun historyRows(): List<Entry> {
+        syncAccountHistory()
+        return shelf.history().ifEmpty { listOf(Entry("No viewing history", "Your Paramount+ account’s returned viewing history appears here.", action = "none")) } +
+            Entry("Refresh Paramount+ history", accountViewingNotice.ifBlank { "Refresh watched history and current episodes from your account" }, action = "refresh-history") +
+            Entry("Clear history on this TV", "Imported Paramount+ account history is retained", action = "clear-history")
+    }
 
     private fun helpRows(): List<Entry> = listOf(
         Entry("Getting started", "Sign in with your activation code or email. Use the D-pad to browse; hold OK on a program for saved-list actions.", action = "information"),
@@ -481,9 +539,11 @@ class AndroidBrowse(context: Context) : Browse {
         val id = client.account?.optJSONObject("activeProfile")?.optString("id").orEmpty()
         shelf.profile(id.ifBlank { "device" })
         libraryWorker?.cancel(); libraryWorker = null; libraryNotice = ""
+        accountHistoryAt = 0L; seriesHistoryAt.clear(); accountViewingNotice = ""
         cloudListIds = null; progressNotice = ""; refreshed.clear()
         revision++
         background.launch { scheduleLibrarySync() }
+        background.launch { syncAccountViewing() }
     }
 
     @Synchronized private fun persist() {

@@ -15,7 +15,8 @@ Paramount's [Android TV help](https://cbsi.my.salesforce-sites.com/CBSi/articles
 | Movie/episode action panel, resume/restart choices | Close the panel and retain the selected program. |
 | Playback preparation | Cancel the pending playback request and remain at its calling screen. |
 | Player buffering, playing, paused, failed or finished | Close the track picker first if open. Otherwise leave playback, checkpoint/release the player and return to its calling title screen. |
-| Next-episode completion/countdown | Leave playback rather than automatically starting the next episode. |
+| Next-episode completion | Leave playback rather than starting the next episode. |
+| Provider credits Next episode prompt | Dismiss the prompt and keep credits playing. Another Back leaves playback. |
 | Live channel guide or live event/program page | Return one destination to its originating channel/category list. In-app live playback returns through its calling title screen. |
 | Search results | Return to the search entry page with its typed query and selection. Submitting a replacement search replaces the results destination rather than accumulating duplicate results screens. |
 | Root content in Home, TV, Movies, Collections, Live, Sports, My List, In Progress, Search, Settings or Account | Focus the top menu and scroll to the start of that root page. |

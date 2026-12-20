@@ -1,6 +1,6 @@
-# Smooth Paramount 0.8.0
+# Smooth Paramount 0.9.0
 
-Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.8.0-remote-episodes` (versionCode 14).
+Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.9.0-account-viewing` (versionCode 15).
 
 ## Design
 
@@ -47,7 +47,7 @@ Multiple profiles are offered after a real sign-in when the account returns more
 | Live | Every channel page, then that channel’s listings | A listing without a content id is shown and is not playable |
 | Sports | Sports show group, Sports movies, sports-named channels, sports schedule rows | Whatever subset returned |
 | My List | Native TV watchlist plus encrypted per-profile shelf and pending changes | “Your My List is empty”, or saved rows with Retry My List |
-| In Progress | On-device marks, plus keep-watching when signed in | “Nothing in progress”, or an explicit unrecognized-list row |
+| In Progress | Native account Keep Watching current/next episode plus pending local checkpoints | “Nothing in progress”, or a refresh notice with retained account data |
 | Search | `contentsearch` for the submitted text | The field and the Search row stay |
 | Series | About, seasons, and non-season sections | “NO_SEASONS” if the menu yields nothing |
 | Episodes | Every page of that section and season | The season’s `itemCount` |
@@ -111,3 +111,7 @@ Completion controls offer the actual next available episode, Replay and Return. 
 ## Remote and episode completion in 0.8.0
 
 [REMOTE_AND_EPISODES.md](REMOTE_AND_EPISODES.md) maps every current screen and remote control to Android TV guidance, including text entry, focus borders, visible navigation, media keys, track-picker scrolling, held scrubbing, validated next-season continuation and retained watched/current progress. This version keeps the 0.7.1 Back contract.
+
+## Account and provider continuation in 0.9.0
+
+[ACCOUNT_VIEWING.md](ACCOUNT_VIEWING.md) supersedes the former local queue/countdown descriptions: native account history supplies watched flags, native Keep Watching selects the account current episode, nextEpisode.json selects its successor, and the supplied endCreditsChapterTime reveals the pre-end Next episode button. Back dismisses that prompt while credits continue. When enabled, Autoplay advances at actual playback completion.

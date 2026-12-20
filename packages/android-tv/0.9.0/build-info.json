@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-20",
+  "version": "0.9.0-account-viewing",
+  "version_code": 15,
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "build_task": ":app:assembleRelease",
+  "signing_certificate_sha256": "a3e97e6e82c6bd02001e76c7870621deae54618f5a504cb5ee44e085ee969bf8",
+  "checksums": {
+    "SmoothParamount-0.9.0-account-viewing.apk": "be81e243c9d99c4da271949cd06e750aa246500493d58b42c6f62231ae29f3ae",
+    "SmoothParamount-0.9.0-account-viewing-source.zip": "5e2a27a0f28cf0579618414d840a5c0baf8cb9bdb23ce2262de5efe056718aa6"
+  },
+  "upload_branches": [
+    "main",
+    "testing"
+  ],
+  "behavior_documentation": "docs/ACCOUNT_VIEWING.md",
+  "changes": [
+    "native Paramount account and per-series watched history",
+    "native Keep Watching current and next episode models",
+    "separate encrypted per-profile account snapshots and local checkpoints",
+    "refresh on profile restore, resume, series/history screens and explicit action",
+    "Paramount continuous-play nextVideo selection",
+    "provider endCreditsChapterTime pre-end Next episode and Watch credits actions",
+    "automatic returned-next playback at completion when Autoplay is enabled",
+    "no locally inferred next queue or guessed pre-end timer"
+  ]
+}

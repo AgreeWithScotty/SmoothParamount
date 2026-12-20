@@ -136,7 +136,28 @@ fun videoEntry(row: JSONObject): Entry? {
     val live = if (source.optBoolean("isLive") || row.optBoolean("isLive")) "live" else ""
     return Entry(title, detail, poster, "play", id, live, land, logoUrl(assets), source.whole("duration").toLong() * 1000,
         source.text("trailerContentId").ifBlank { row.text("trailerContentId") }, row.text("videoPreviewURL").ifBlank { source.text("videoPreviewURL") },
-        seriesId = source.text("showId").ifBlank { source.text("cbsShowId") }, seasonNumber = season, episodeNumber = episode)
+        seriesId = source.text("showId").ifBlank { source.text("cbsShowId") }.takeUnless { it == "0" || it == "null" }.orEmpty(), seasonNumber = season, episodeNumber = episode,
+        endCreditsMs = chapterTimeMs(source.opt("endCreditsChapterTime")))
+}
+
+/** Provider chapter times can be numeric seconds or a clock string, including fractional seconds. */
+internal fun chapterTimeMs(value: Any?): Long {
+    val raw = value?.toString()?.trim().orEmpty()
+    if (raw.isBlank() || raw.length > 32 || !Regex("[0-9:.]+").matches(raw)) return 0
+    return try {
+        val parts = raw.split(':')
+        if (parts.size !in 1..3) return 0
+        var seconds = java.math.BigDecimal.ZERO
+        for ((index, part) in parts.withIndex()) {
+            val amount = part.toBigDecimal()
+            if (amount.signum() < 0 || index > 0 && amount >= java.math.BigDecimal(60)) return 0
+            if (index < parts.lastIndex && amount.stripTrailingZeros().scale() > 0) return 0
+            seconds = seconds.multiply(java.math.BigDecimal(60)).add(amount)
+        }
+        seconds.multiply(java.math.BigDecimal(1000)).toLong()
+            .takeIf { it > 0 && seconds <= java.math.BigDecimal(Long.MAX_VALUE).divide(java.math.BigDecimal(1000)) } ?: 0
+    } catch (_: NumberFormatException) { 0 }
+      catch (_: ArithmeticException) { 0 }
 }
 
 fun showEntry(row: JSONObject): Entry? {

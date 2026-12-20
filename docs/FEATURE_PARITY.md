@@ -1,4 +1,4 @@
-# Requested TV feature checklist — Smooth Paramount 0.8.0
+# Requested TV feature checklist — Smooth Paramount 0.9.0
 
 The supplied Smooth Prime 0.1.21 list is the feature reference. Paramount retains its own branding, navigation sections and provider protocol. The table describes the native implementation and the provider-specific behavior.
 
@@ -63,3 +63,7 @@ Provider contracts are recorded in the source implementation and `source/android
 ## Remote and series updates in 0.8.0
 
 See [REMOTE_AND_EPISODES.md](REMOTE_AND_EPISODES.md) for the complete current map. Next episode carries its actual season context, including when crossing into the next returned season. Player state is fresh for every playback generation. Autoplay retains a cancellable countdown; queue failures offer Retry and the final available episode has an explicit end state. All visible playable cards refresh provider positions in limited batches; pending local positions survive cloud errors and are acknowledged only within a bidirectional position tolerance.
+
+## Account history and provider continuation in 0.9.0
+
+The native account history and per-series history endpoints now supply watched flags and timestamps from other devices. Native Keep Watching supplies the current episode or its returned next episode after completion. In Progress, series labels, card marks, details and Viewing history use these encrypted per-profile account records alongside pending local checkpoints. Next-episode selection uses Paramount’s returned nextVideo, and the pre-end button uses endCreditsChapterTime. This supersedes the 0.8.0 inferred queue and custom completion countdown. See [ACCOUNT_VIEWING.md](ACCOUNT_VIEWING.md).

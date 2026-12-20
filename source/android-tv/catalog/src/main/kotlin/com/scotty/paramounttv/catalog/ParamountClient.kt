@@ -37,7 +37,7 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
     val profileName: String get() = account?.optJSONObject("activeProfile")?.text("name") ?: ""
 
     fun cancel(includeAccount: Boolean = false) {
-        val protected = setOf("configuration", "account_status", "activation_code", "activation_status", "account_login", "profile_switch", "profile_refresh", "profile_pin", "progress_sync", "progress_confirm_read")
+        val protected = setOf("configuration", "account_status", "activation_code", "activation_status", "account_login", "profile_switch", "profile_refresh", "profile_pin", "progress_sync", "progress_confirm_read", "account_history", "account_continue", "account_next")
         val open = synchronized(connections) {
             connections.filter { includeAccount || connectionStages[it] !in protected }.also { connections.removeAll(it.toSet()) }
         }
@@ -436,7 +436,7 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
         if (resume && !live) {
             try {
                 val progress = get("/v3.0/androidphone/video/streams.json", mapOf("contentId" to id), "resume_position")
-                position = maxOf(progress.optLong("mediaTime").coerceAtLeast(0) * 1000, localMs.coerceAtLeast(0))
+                position = progress.optLong("mediaTime").coerceAtLeast(0) * 1000
             } catch (error: ApiException) {
                 note("resume_position", error.code, error.http)
                 position = localMs.coerceAtLeast(0)
@@ -453,6 +453,13 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
         if (!body.has("mediaTime") || body.isNull("mediaTime")) throw ApiException("resume_position", "PROGRESS_NOT_RETURNED", 0)
         if (body.has("contentId") && body.text("contentId") != contentId) throw ApiException("resume_position", "PROGRESS_CONTENT_MISMATCH", 0)
         return body.optLong("mediaTime").coerceAtLeast(0) * 1000
+    }
+
+    internal fun accountViewingRead(path: String, stage: String): JSONObject {
+        refreshSession()
+        val user = account?.optJSONObject("activeProfile")?.text("userId").orEmpty()
+        if (user.isBlank()) throw ApiException(stage, "SIGN_IN_REQUIRED", 0)
+        return get(path, mapOf("userId" to user, "platformType" to "androidtv"), stage)
     }
 
     private var watchListVersion = "v3.1"
@@ -866,26 +873,9 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
         return items
     }
 
-    private fun keepWatching(): List<Entry> {
-        if (account == null) return emptyList()
-        val body = get(
-            "/v3.1/androidphone/home/configurator/keepwatching.json",
-            mapOf("start" to "0", "rows" to "40", "name" to ""),
-            "keep_watching",
-            tolerate = true,
-        )
-        if (body.has("success") && !body.optBoolean("success")) return emptyList()
-        val rows = body.optJSONArray("carousel") ?: body.optJSONArray("items") ?: body.optJSONArray("keepWatching")
-        if (rows == null) throw ApiException("keep_watching", "UNRECOGNIZED_KEEP_WATCHING", 0)
-        val items = ArrayList<Entry>()
-        for (i in 0 until rows.length()) {
-            val row = rows.optJSONObject(i) ?: continue
-            val video = videoEntry(row.optJSONObject("content") ?: row)
-            if (video != null) items.add(video.copy(detail = video.detail.ifBlank { "Continue watching" }))
-            else showEntry(row)?.let { items.add(it) }
-        }
-        return items
-    }
+    private fun keepWatching(): List<Entry> = accountContinueWatching().map { row ->
+        if (row.current.watched == true) row.next ?: row.current.entry else row.current.entry
+    }.distinctBy { it.ref }
 
     private fun localDma(): String? {
         val ip = exchange("$ROOT/apps/user/ip.json", emptyMap(), "GET", null, "region_lookup", true, false).text("ip")
@@ -1027,7 +1017,7 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
                 connection.connectTimeout = 15000
                 connection.readTimeout = 20000
                 connection.requestMethod = verb
-                if (stage.startsWith("my_list")) { connection.useCaches = false; connection.setRequestProperty("Cache-Control", "max-age=0") }
+                if (stage.startsWith("my_list") || stage in setOf("account_history", "account_continue", "account_next")) { connection.useCaches = false; connection.setRequestProperty("Cache-Control", "max-age=0") }
                 connection.setRequestProperty("User-Agent", userAgent)
                 connection.setRequestProperty("Accept", "application/json")
                 if (jsonBody != null) {

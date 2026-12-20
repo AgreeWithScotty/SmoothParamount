@@ -17,7 +17,11 @@ data class Entry(
     val seriesId: String = "",
     val seasonNumber: Int = 0,
     val episodeNumber: Int = 0,
+    val endCreditsMs: Long = 0,
 )
+
+data class AccountViewingRecord(val entry: Entry, val positionMs: Long?, val watched: Boolean?, val timestampMs: Long)
+data class AccountContinueWatching(val current: AccountViewingRecord, val next: Entry?)
 
 data class Viewing(val positionMs: Long = 0, val durationMs: Long = 0, val completed: Boolean = false, val known: Boolean = false, val watchedBefore: Boolean = completed) {
     val fraction: Float get() = if (completed) 1f else if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
@@ -73,6 +77,7 @@ data class Plan(
     val seriesId: String = "",
     val seasonNumber: Int = 0,
     val episodeNumber: Int = 0,
+    val endCreditsMs: Long = 0,
 )
 
 class ApiException(val stage: String, val code: String, val http: Int, val displayMessage: String = "") : java.io.IOException(code)

@@ -87,6 +87,7 @@ import com.scotty.paramounttv.catalog.Entry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
 
 private val Ink = Color(0xFF080B13)
@@ -127,6 +128,14 @@ fun TvApp(browse: Browse) {
     artDir = context.cacheDir.resolve("stills").apply { mkdirs() }
     val scope = rememberCoroutineScope()
     val model = remember { AppModel(browse, scope, { (context as? android.app.Activity)?.finish() }).also { it.prime() } }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, browse) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) scope.launch { browse.syncAccountViewing() }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     ReportActions(model)
     LaunchedEffect(Unit) { model.start() }
     DisposableEffect(model) { onDispose { browse.cancelAuthentication() } }
@@ -346,7 +355,9 @@ private fun Magazine(model: AppModel) {
             }
             val selected = model.selected()
             if (!linearKind(model.pageKind) && model.pageKind != "search" && selected != null && (selected.ref.isNotBlank() || selected.image.isNotBlank())) Hero(model)
-            val notice = if (model.pageKind == "mine" && model.browse.libraryNotice.isNotBlank()) model.browse.libraryNotice else model.status.takeUnless { it.matches(Regex("[0-9]+ titles")) }.orEmpty()
+            val notice = if (model.pageKind == "mine" && model.browse.libraryNotice.isNotBlank()) model.browse.libraryNotice
+                else if (model.pageKind in setOf("progress", "history") && model.browse.accountViewingNotice.isNotBlank()) model.browse.accountViewingNotice
+                else model.status.takeUnless { it.matches(Regex("[0-9]+ titles")) }.orEmpty()
             if (notice.isNotBlank()) Type(notice, meta.copy(fontSize = 12.sp, color = Muted), Modifier.padding(bottom = 5.dp).testTag("page-status"), maxLines = 1)
             key(model.pageId) { Spread(model, Modifier.weight(1f)) }
         }

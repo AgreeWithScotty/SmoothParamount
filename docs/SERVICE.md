@@ -144,3 +144,7 @@ The published provider GraphQL contracts use `/api/tn/app-shell/graphql/` for pr
 Operations implemented: `IdentityLogin` with published `SignIn` alternative, `IdentityRegister` with published `SignUp` alternative, `SendForgotPasswordLink`, `createProfile`, `updateProfile`, `deleteProfile`, `isValidParentalControlPIN`, `GetUserSubscription`, `SignedInDevices`, and `signOutAllDevicesSendEmail`. Native account status is retained as account/session authority. Passwords, PINs and registration fields are transient and cleared after use.
 
 The retained session refreshes through the existing native profile-switch/status contract. Progress confirmation reads survive unrelated catalog cancellation. The native video surface is established before preparation; media decoding, licensing and output protection remain native platform/provider operations.
+
+## Native cross-device viewing in 0.9.0
+
+The prior scalar-position limitation is superseded by native account history (/v3.0/androidtv/video/streams/history.json), per-series history (/v3.0/androidtv/video/show/{showId}/streams/history.json), Keep Watching (/v3.1/androidtv/video/keepwatching/watch-history.json) and continuous-play nextEpisode. The provider returns hasWatched, current/next CAN models, medTime and timestamps. endCreditsChapterTime supplies the pre-end prompt cue. These calls use the existing native profile session and no-cache reads. See [ACCOUNT_VIEWING.md](ACCOUNT_VIEWING.md) for the complete contract and behavior.

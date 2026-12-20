@@ -2,11 +2,11 @@
 
 ## Current development build
 
-Version **0.8.0-remote-episodes** is the native US Paramount+ app for Android TV: Kotlin/Compose screens, remote navigation, retained account sessions, provider browsing and Media3/Widevine playback. This version reviews all remote navigation, fixes next-episode continuation across season boundaries and adds watched/current-episode/progress labels. D-pad repeats move one step, navigation stays visible, media controls work through track selection, and completion is retained through pause/stop events. See the [remote and episode map](docs/REMOTE_AND_EPISODES.md) and [Back navigation map](docs/BACK_NAVIGATION.md). See the [feature map](docs/FEATURE_PARITY.md) and [service implementation](docs/SERVICE.md).
+Version **0.9.0-account-viewing** is the native US Paramount+ app for Android TV: Kotlin/Compose screens, remote navigation, retained account sessions, provider browsing and Media3/Widevine playback. This version imports watched history and current episodes from the active Paramount+ account profile, including playback on other devices. Next-episode choice and the pre-end Next episode button use Paramount’s own nextVideo and endCreditsChapterTime data. See [account viewing and continuation](docs/ACCOUNT_VIEWING.md), the [remote map](docs/REMOTE_AND_EPISODES.md) and [Back navigation](docs/BACK_NAVIGATION.md). See the [feature map](docs/FEATURE_PARITY.md) and [service implementation](docs/SERVICE.md).
 
 - [Android TV source and verification limits](source/android-tv/README.md)
-- [Signed test APK](packages/android-tv/0.8.0/SmoothParamount-0.8.0-remote-episodes.apk)
-- [APK and checksums](packages/android-tv/0.8.0/)
+- [Signed test APK](packages/android-tv/0.9.0/SmoothParamount-0.9.0-account-viewing.apk)
+- [APK and checksums](packages/android-tv/0.9.0/)
 
 Uploads are authorized for main and existing testing only. No release branch, public release, Pages change or publication workflow dispatch is included. Only these upload rules are shared with the other Android apps.
 

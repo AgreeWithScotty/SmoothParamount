@@ -31,6 +31,7 @@ class CatalogCache(root: File) {
                         logo = row.optString("logo"),
                         durationMs = row.optLong("durationMs"), previewRef = row.optString("previewRef"), previewUrl = row.optString("previewUrl"),
                         seriesId = row.optString("seriesId"), seasonNumber = row.optInt("seasonNumber"), episodeNumber = row.optInt("episodeNumber"),
+                        endCreditsMs = row.optLong("endCreditsMs"),
                     ),
                 )
             }
@@ -55,7 +56,7 @@ class CatalogCache(root: File) {
                     .put("extra", row.extra)
                     .put("backdrop", row.backdrop)
                     .put("logo", row.logo).put("durationMs", row.durationMs).put("previewRef", row.previewRef).put("previewUrl", row.previewUrl)
-                    .put("seriesId", row.seriesId).put("seasonNumber", row.seasonNumber).put("episodeNumber", row.episodeNumber),
+                    .put("seriesId", row.seriesId).put("seasonNumber", row.seasonNumber).put("episodeNumber", row.episodeNumber).put("endCreditsMs", row.endCreditsMs),
             )
         }
         try {

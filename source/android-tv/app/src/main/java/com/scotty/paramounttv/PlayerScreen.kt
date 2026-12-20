@@ -89,11 +89,14 @@ fun PlayerScreen(model: AppModel) {
     var duration by remember { mutableLongStateOf(plan.durationMs) }
     var finished by remember { mutableStateOf(false) }
     var autoAdvance by remember { mutableStateOf(true) }
-    var countdown by remember { mutableIntStateOf(15) }
+    var promptDismissed by remember { mutableStateOf(false) }
     var lastSeek by remember { mutableLongStateOf(0) }
     val failed = !playable || note.startsWith("ERROR_")
+    val earlyPrompt = !finished && !failed && !plan.live && !promptDismissed && model.nextEpisode != null &&
+        plan.endCreditsMs > 0 && position >= plan.endCreditsMs && (duration <= 0 || plan.endCreditsMs < duration)
     val buttons = if (finished) (if (model.nextEpisode != null) listOf("Play next episode") else if (model.nextEpisodeState == "failed") listOf("Retry next episode") else emptyList()) + listOf("Play again", "Return to browsing")
-        else if (failed) listOf("Try again", "Close") else listOf("Play or pause", "Subtitles and audio", "Close")
+        else if (failed) listOf("Try again", "Close")
+        else (if (earlyPrompt) listOf("Next episode", "Watch credits") else emptyList()) + listOf("Play or pause", "Subtitles and audio", "Close")
     var previousButtons by remember { mutableStateOf(buttons) }
     val playerFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     androidx.compose.runtime.LaunchedEffect(Unit) { playerFocus.requestFocus() }
@@ -107,22 +110,22 @@ fun PlayerScreen(model: AppModel) {
         if (plan.widevine) window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         onDispose { if (plan.widevine) window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
     }
-    LaunchedEffect(player, controls, interaction, picking, paused, failed, finished) {
-        if (controls && !picking && !paused && !failed && !finished && player != null) {
+    LaunchedEffect(player, controls, interaction, picking, paused, failed, finished, earlyPrompt) {
+        if (controls && !picking && !paused && !failed && !finished && !earlyPrompt && player != null) {
             delay(5000)
             controls = false
         }
     }
     LaunchedEffect(finished, autoAdvance, model.nextEpisode?.ref, model.browse.autoPlay) {
         if (finished && autoAdvance && model.nextEpisode != null && model.browse.autoPlay) {
-            countdown = 15
-            while (countdown > 0) { delay(1000); countdown-- }
             model.playNextEpisode()
         }
     }
     LaunchedEffect(buttons) {
         val label = previousButtons.getOrNull(index)
-        index = if (finished && autoAdvance) 0 else buttons.indexOf(label).takeIf { it >= 0 } ?: 0
+        val takePromptFocus = earlyPrompt && !previousButtons.contains("Next episode") && !controls && !paused && !picking
+        index = if (finished && autoAdvance || takePromptFocus) 0 else buttons.indexOf(label).takeIf { it >= 0 } ?: 0
+        if (earlyPrompt) controls = true
         previousButtons = buttons
     }
     LaunchedEffect(player) {
@@ -139,8 +142,12 @@ fun PlayerScreen(model: AppModel) {
             }
         }
     }
-    DisposableEffect(player, lifecycle) {
-        model.playerBack = { if (picking) picking = false else model.player = null }
+    DisposableEffect(player, lifecycle, earlyPrompt) {
+        model.playerBack = {
+            if (picking) picking = false
+            else if (earlyPrompt) { promptDismissed = true; controls = false }
+            else model.player = null
+        }
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 player?.let { model.browse.checkpoint(plan, it.currentPosition, it.duration.takeIf { d -> d > 0 } ?: plan.durationMs, it.playbackState == Player.STATE_ENDED, "background"); it.pause() }
@@ -211,6 +218,11 @@ fun PlayerScreen(model: AppModel) {
                         "Try again" -> model.retryPlayback()
                         "Close" -> model.back()
                         "Play next episode" -> model.playNextEpisode()
+                        "Next episode" -> {
+                            model.browse.checkpoint(plan, position, duration, true, "next_episode_at_provider_credits")
+                            model.playNextEpisode()
+                        }
+                        "Watch credits" -> { promptDismissed = true; controls = false }
                         "Retry next episode" -> model.retryNextEpisode()
                         "Play again" -> model.replay()
                         "Return to browsing" -> model.back()
@@ -246,11 +258,10 @@ fun PlayerScreen(model: AppModel) {
             Type(if (plan.episodeNumber > 0) "S${plan.seasonNumber} E${plan.episodeNumber} · ${plan.title}" else plan.title, paper.copy(fontFamily = FontFamily.Serif, fontSize = 26.sp), maxLines = 2)
             if (note.isNotEmpty()) Type(note, paper, Modifier.padding(top = 8.dp).testTag("player-note"))
             if (paused) Type("Paused", paper.copy(color = amber), Modifier.padding(top = 8.dp).testTag("player-paused"))
-            if (finished && model.nextEpisode != null) Type("Up next: ${model.nextEpisode!!.title}${if (autoAdvance && model.browse.autoPlay) " · $countdown seconds" else ""}", paper.copy(fontSize = 20.sp), Modifier.padding(top = 8.dp))
+            if ((finished || earlyPrompt) && model.nextEpisode != null) Type("Up next: ${model.nextEpisode!!.title}", paper.copy(fontSize = 20.sp), Modifier.padding(top = 8.dp))
             if (finished && model.nextEpisodeState == "loading") Type("Finding the next available episode…", paper.copy(fontSize = 17.sp))
             if (finished && model.nextEpisodeState == "failed") Type("The next episode could not be loaded. Choose Retry next episode.", paper.copy(fontSize = 17.sp))
             if (finished && model.nextEpisodeState == "end") Type("End of available episodes", paper.copy(fontSize = 17.sp))
-            if (finished && autoAdvance && model.browse.autoPlay && model.nextEpisode != null) Type("Press any button to cancel automatic playback.", paper.copy(fontSize = 16.sp))
             if (controls && !plan.live) {
                 Type("${timeLabel(position)} / ${if (duration > 0) timeLabel(duration) else "--:--"}${if (duration > 0) " · ${timeLabel((duration - position).coerceAtLeast(0))} left" else ""}", paper, Modifier.testTag("player-time"))
                 Box(Modifier.fillMaxWidth().height(5.dp).background(Color.DarkGray)) {
