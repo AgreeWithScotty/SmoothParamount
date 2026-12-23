@@ -1,6 +1,6 @@
-# Smooth Paramount 0.9.0
+# Smooth Paramount 0.9.1
 
-Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.9.0-account-viewing` (versionCode 15).
+Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.9.1-account-sync` (versionCode 16).
 
 ## Design
 

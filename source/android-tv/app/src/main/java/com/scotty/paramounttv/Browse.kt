@@ -78,6 +78,7 @@ interface Browse {
     suspend fun syncAccountViewing(force: Boolean = false) {}
     suspend fun nextEpisode(entry: Entry): Entry? = null
     val accountViewingNotice: String get() = ""
+    val accountViewingRevision: Int get() = 0
     fun checkpoint(plan: Plan, positionMs: Long, durationMs: Long, finished: Boolean, reason: String) {
         if (!plan.preview) noteProgress(plan.contentId, plan.title, plan.image, positionMs, finished, plan.live)
     }
@@ -117,6 +118,8 @@ class AndroidBrowse(context: Context) : Browse {
     private val seriesHistoryAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private var accountHistoryAt = 0L
     override var accountViewingNotice by mutableStateOf("")
+        private set
+    override var accountViewingRevision by androidx.compose.runtime.mutableIntStateOf(0)
         private set
     override var previewsEnabled by mutableStateOf(preferences.getBoolean("previews", true))
         private set
@@ -253,6 +256,7 @@ class AndroidBrowse(context: Context) : Browse {
             accountHistoryAt = System.currentTimeMillis()
             accountViewingNotice = if (failures.isEmpty()) "" else "Paramount+ could not refresh ${failures.joinToString(" and ")}. Your saved account data remains available."
             persist(); revision++
+            accountViewingRevision++
         }
     }
 

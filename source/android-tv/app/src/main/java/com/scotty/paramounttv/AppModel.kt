@@ -766,7 +766,11 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         browse.cancelAuthentication()
     }
 
-    private fun reload() {
+    fun accountViewingChanged() {
+        if (gate == Gate.App && player == null && pageKind in setOf("history", "progress")) reload(selected()?.ref)
+    }
+
+    private fun reload(preferredRef: String? = null) {
         val current = stack.lastOrNull() ?: return
         stopLoads()
         val revision = loadRevision
@@ -782,7 +786,8 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
                 val slice = if (current.load.kind == "episodes") raw.copy(items = raw.items.map { episodeContext(it, current.load) }) else raw
                 if (!currentLoad(current.id, revision)) return@launch
                 rows = slice.items.ifEmpty { listOf(Entry("Nothing available here", "Choose another category or try again later.", action = "none")) }
-                val index = stack.last().index.coerceIn(0, (slice.items.size - 1).coerceAtLeast(0))
+                val preferred = preferredRef?.takeIf { it.isNotBlank() }?.let { ref -> rows.indexOfFirst { it.ref == ref }.takeIf { it >= 0 } }
+                val index = preferred ?: stack.last().index.coerceIn(0, (slice.items.size - 1).coerceAtLeast(0))
                 if (currentLoad(current.id, revision)) {
                     stack[stack.lastIndex] = stack.last().copy(index = index, next = slice.next, items = rows)
                 }

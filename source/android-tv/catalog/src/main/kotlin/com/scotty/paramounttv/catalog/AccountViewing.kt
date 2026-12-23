@@ -6,12 +6,9 @@ import org.json.JSONObject
 fun ParamountClient.accountHistory(showId: String = ""): List<AccountViewingRecord> {
     val path = if (showId.isBlank()) "/v3.0/androidtv/video/streams/history.json"
         else "/v3.0/androidtv/video/show/${safeToken(showId)}/streams/history.json"
-    val body = accountViewingRead(path, "account_history")
-    if (body.has("success") && !body.optBoolean("success")) throw ApiException("account_history", "HISTORY_REJECTED", 0)
-    val rows = body.optJSONArray("history") ?: throw ApiException("account_history", "HISTORY_NOT_RETURNED", 0)
+    val rows = accountViewingPages(path, "account_history", listOf("history"), "totalCountInHistory")
     val result = ArrayList<AccountViewingRecord>()
-    for (index in 0 until rows.length()) {
-        val row = rows.optJSONObject(index) ?: throw ApiException("account_history", "HISTORY_ROW_NOT_RECOGNIZED", 0)
+    for (row in rows) {
         val model = row.optJSONObject("canModel")
         val id = row.text("contentId").ifBlank { model?.text("contentId").orEmpty() }
         safeToken(id)
@@ -21,18 +18,14 @@ fun ParamountClient.accountHistory(showId: String = ""): List<AccountViewingReco
         result += AccountViewingRecord(entry.copy(seriesId = entry.seriesId.ifBlank { showId }), seconds(row, "medTime"),
             if (row.has("hasWatched") && !row.isNull("hasWatched")) row.optBoolean("hasWatched") else null, accountTimestamp(row.optLong("timestamp")))
     }
-    if (body.optInt("count", rows.length()) > rows.length()) throw ApiException("account_history", "HISTORY_RESPONSE_INCOMPLETE", 0)
+    playbackEvent("account_history_import", "records=${result.size} watched=${result.count { it.watched == true }} with_series=${result.count { it.entry.seriesId.isNotBlank() }} with_time=${result.count { it.timestampMs > 0 }}")
     return result
 }
 
 fun ParamountClient.accountContinueWatching(): List<AccountContinueWatching> {
-    val body = accountViewingRead("/v3.1/androidtv/video/keepwatching/watch-history.json", "account_continue")
-    if (body.has("success") && !body.optBoolean("success")) throw ApiException("account_continue", "CONTINUE_REJECTED", 0)
-    val rows = body.optJSONArray("keepWatching") ?: body.optJSONArray("carousel")
-        ?: throw ApiException("account_continue", "CONTINUE_NOT_RETURNED", 0)
+    val rows = accountViewingPages("/v3.1/androidtv/video/keepwatching/watch-history.json", "account_continue", listOf("keepWatching", "carousel"), "totalCount")
     val result = ArrayList<AccountContinueWatching>()
-    for (index in 0 until rows.length()) {
-        val row = rows.optJSONObject(index) ?: throw ApiException("account_continue", "CONTINUE_ROW_NOT_RECOGNIZED", 0)
+    for (row in rows) {
         val model = row.optJSONObject("currentEpisodeCANModel") ?: throw ApiException("account_continue", "CURRENT_EPISODE_NOT_RETURNED", 0)
         val current = videoEntry(model) ?: throw ApiException("account_continue", "CURRENT_EPISODE_NOT_RECOGNIZED", 0)
         val series = current.seriesId.ifBlank { row.text("showId").takeUnless { it == "0" || it == "null" }.orEmpty() }
@@ -45,8 +38,35 @@ fun ParamountClient.accountContinueWatching(): List<AccountContinueWatching> {
             if (row.has("hasFinishedCurrentEpisode")) row.optBoolean("hasFinishedCurrentEpisode") else null,
             accountTimestamp(row.optLong("timestamp"))), next)
     }
-    if (body.optInt("totalCount", rows.length()) > rows.length()) throw ApiException("account_continue", "CONTINUE_RESPONSE_INCOMPLETE", 0)
+    playbackEvent("account_continue_import", "records=${result.size} finished=${result.count { it.current.watched == true }} supplied_next=${result.count { it.next != null }} with_time=${result.count { it.current.timestampMs > 0 }}")
     return result
+}
+
+private fun ParamountClient.accountViewingPages(path: String, stage: String, arrays: List<String>, totalKey: String): List<JSONObject> {
+    val result = ArrayList<JSONObject>()
+    val pages = HashSet<String>()
+    var start = 0
+    repeat(80) { page ->
+        val body = accountViewingRead(path, stage, mapOf("start" to start.toString(), "rows" to "100"))
+        if (body.has("success") && !body.optBoolean("success")) throw ApiException(stage, "VIEWING_REJECTED", 0)
+        val rows = arrays.firstNotNullOfOrNull { body.optJSONArray(it) } ?: throw ApiException(stage, "VIEWING_ROWS_NOT_RETURNED", 0)
+        val total = body.optInt(totalKey, -1)
+        playbackEvent("${stage}_page", "page=${page + 1} start=$start requested=100 received=${rows.length()} count=${body.optInt("count", -1)} rows=${body.optInt("rows", -1)} total=$total")
+        val signature = (0 until rows.length()).joinToString("|") { index ->
+            val row = rows.optJSONObject(index) ?: throw ApiException(stage, "VIEWING_ROW_NOT_RECOGNIZED", 0)
+            row.optString("contentId") + ":" + row.optString("timestamp") + ":" + row.optString("medTime")
+        }
+        if (rows.length() > 0 && !pages.add(signature)) throw ApiException(stage, "VIEWING_PAGINATION_REPEAT", 0)
+        for (index in 0 until rows.length()) result += rows.getJSONObject(index)
+        if (total >= 0 && result.size >= total) return result
+        if (rows.length() == 0) {
+            if (total < 0) return result
+            throw ApiException(stage, "VIEWING_RESPONSE_INCOMPLETE", 0)
+        }
+        if (total < 0 && rows.length() < body.optInt("rows", 100).coerceAtLeast(1)) return result
+        start += rows.length()
+    }
+    throw ApiException(stage, "VIEWING_PAGINATION_CAP", 0)
 }
 
 fun ParamountClient.accountNextEpisode(current: Entry): Entry? {

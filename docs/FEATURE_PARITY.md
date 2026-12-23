@@ -1,4 +1,4 @@
-# Requested TV feature checklist — Smooth Paramount 0.9.0
+# Requested TV feature checklist — Smooth Paramount 0.9.1
 
 The supplied Smooth Prime 0.1.21 list is the feature reference. Paramount retains its own branding, navigation sections and provider protocol. The table describes the native implementation and the provider-specific behavior.
 

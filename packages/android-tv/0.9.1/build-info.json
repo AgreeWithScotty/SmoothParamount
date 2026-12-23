@@ -1,0 +1,24 @@
+{
+  "date": "2026-12-23",
+  "version": "0.9.1-account-sync",
+  "version_code": 16,
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "build_task": ":app:assembleRelease",
+  "signing_certificate_sha256": "a3e97e6e82c6bd02001e76c7870621deae54618f5a504cb5ee44e085ee969bf8",
+  "checksums": {
+    "SmoothParamount-0.9.1-account-sync.apk": "49765fe35f2760799d985b62dcbf9897a03bdcbf4768c46b46883ad597339f86",
+    "SmoothParamount-0.9.1-account-sync-source.zip": "cd0729abe7134d3a709705d7f6a3fa2c72bce2b071fbfdd407feb4aad32af628"
+  },
+  "upload_branches": [
+    "main",
+    "testing"
+  ],
+  "changes": [
+    "native history pagination using totalCountInHistory and totalCount",
+    "session-profile history context without extra user ID or platform filter",
+    "visible account-history refresh retaining selected content ID",
+    "preserve explicit provider watched flags during scalar progress reads",
+    "aggregate redacted page and import outcomes"
+  ],
+  "verification_scope": "Native account/history requests and import diagnostics observed on ONN. User-specific account results are private and excluded. Compilation is not evidence that another player uploaded watched flags."
+}

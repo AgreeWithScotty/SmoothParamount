@@ -96,6 +96,7 @@ class Shelf {
             val watched = row.watched ?: previous?.optBoolean("watched") ?: false
             target[row.entry.ref] = record(row.entry, row.positionMs ?: previous?.optLong("position") ?: 0)
                 .put("finished", row.watched ?: previous?.optBoolean("finished") ?: false)
+                .put("completionAuthoritative", row.watched != null)
                 .put("watched", watched || previous?.optBoolean("watched") == true)
                 .put("watchedAt", maxOf(row.timestampMs, previous?.optLong("watchedAt") ?: 0)).put("account", true)
         }
@@ -137,10 +138,11 @@ class Shelf {
         val previous = list[entry.ref]
         val complete = entry.copy(durationMs = maxOf(entry.durationMs, previous?.optLong("duration") ?: 0), image = entry.image.ifBlank { previous?.optString("image").orEmpty() }, backdrop = entry.backdrop.ifBlank { previous?.optString("backdrop").orEmpty() }, logo = entry.logo.ifBlank { previous?.optString("logo").orEmpty() }, seriesId = entry.seriesId.ifBlank { previous?.optString("seriesId").orEmpty() }, seasonNumber = entry.seasonNumber.takeIf { it > 0 } ?: previous?.optInt("seasonNumber") ?: 0, episodeNumber = entry.episodeNumber.takeIf { it > 0 } ?: previous?.optInt("episodeNumber") ?: 0)
         val atEnd = complete.durationMs > 0 && position >= complete.durationMs
-        val finished = if (position == 0L) previous?.optBoolean("finished") == true else atEnd
+        val finished = if (position == 0L || previous?.optBoolean("completionAuthoritative") == true) previous?.optBoolean("finished") == true else atEnd
         list[entry.ref] = record(complete, if (finished && position == 0L) previous?.optLong("position") ?: position else position)
             .put("finished", finished).put("watched", finished || previous?.optBoolean("watched") == true || previous?.optBoolean("finished") == true)
             .put("positionFetchedAt", System.currentTimeMillis()).put("watchedAt", previous?.optLong("watchedAt") ?: 0).put("account", true)
+            .put("completionAuthoritative", previous?.optBoolean("completionAuthoritative") == true)
         accountCursors[profile]?.values?.filter { it.optString("ref") == entry.ref && !it.optBoolean("accountNext") }?.forEach {
             it.put("position", position).put("positionFetchedAt", System.currentTimeMillis())
         }

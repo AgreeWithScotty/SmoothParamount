@@ -1,4 +1,4 @@
-# Paramount account viewing — 0.9.0
+# Paramount account viewing — 0.9.1
 
 The source for cross-device history, current episodes and next-episode choice is Paramount's native Android TV API, using the authenticated active profile. No website session, locally inferred episode ordering or guessed end-of-episode timing is required.
 
@@ -29,3 +29,13 @@ Before the episode ends, the supplied `endCreditsChapterTime` reveals a Next epi
 When playback reaches its end, Autoplay starts the returned next episode if enabled. The former custom 15-second completion countdown is removed. Autoplay off retains manual Play next episode. Provider lookup failures offer Retry; a returned null next episode shows the end state. Playback still uses the selected episode's normal provider entitlement, manifest and license response.
 
 The APK is assembled and signed with the original application ID/key. No account values or watched titles appear in the build evidence or source package; no new protected-playback verification is claimed.
+
+## Account-sync correction in 0.9.1
+
+Native history reads now follow `totalCountInHistory`; Keep Watching follows `totalCount`. Requests send start/rows, process successive returned pages and reject a repeated page or incomplete result. Structural diagnostics record page offsets, returned/total counts, imported records and supplied watched/current flags without titles, IDs or raw account responses.
+
+History uses the profile selected in the authenticated native session, matching the native repository's request map. The previous extra userId/platformType context is removed from history reads. This alignment alone is not evidence that a missing record exists at the provider.
+
+Background account imports now refresh visible History and In Progress screens while preserving the selected content ID. Scalar resume-position reads preserve an explicit provider completion flag instead of reclassifying a completed episode as a rewatch based only on its position.
+
+Successful HTTP and import counts establish the read path, not that every other player uploaded its progress. A Kodi watched mark may be local; another add-on must send progress to the same Paramount account/profile before this app can import it. Missing upstream watched flags are never invented. Private live-account observations are excluded from the repository and packages.

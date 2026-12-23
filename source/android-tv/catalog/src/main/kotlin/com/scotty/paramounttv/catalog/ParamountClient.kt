@@ -455,11 +455,14 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
         return body.optLong("mediaTime").coerceAtLeast(0) * 1000
     }
 
-    internal fun accountViewingRead(path: String, stage: String): JSONObject {
+    internal fun accountViewingRead(path: String, stage: String, query: Map<String, String> = emptyMap()): JSONObject {
         refreshSession()
         val user = account?.optJSONObject("activeProfile")?.text("userId").orEmpty()
         if (user.isBlank()) throw ApiException(stage, "SIGN_IN_REQUIRED", 0)
-        return get(path, mapOf("userId" to user, "platformType" to "androidtv"), stage)
+        // History uses the profile selected in the native session. A userId query overrides
+        // that context and is not part of the native history repository's request map.
+        val context = if (stage == "account_next") mapOf("platformType" to "androidtv") else emptyMap()
+        return get(path, query + context, stage)
     }
 
     private var watchListVersion = "v3.1"

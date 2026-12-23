@@ -138,6 +138,7 @@ fun TvApp(browse: Browse) {
     }
     ReportActions(model)
     LaunchedEffect(Unit) { model.start() }
+    LaunchedEffect(browse.accountViewingRevision) { model.accountViewingChanged() }
     DisposableEffect(model) { onDispose { browse.cancelAuthentication() } }
     val rootFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
