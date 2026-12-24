@@ -1,4 +1,4 @@
-# Remote navigation and episode viewing — 0.13.0
+# Remote navigation and episode viewing — 0.13.1
 
 The native Android TV review uses [TV navigation](https://developer.android.com/training/tv/get-started/navigation), [Focus in Compose](https://developer.android.com/develop/ui/compose/touch-input/focus) and [TV playback controls](https://developer.android.com/training/tv/playback/controls). These call for reachable controls, predictable directional movement, a visible active control, focus restoration and scrolling, and consistent media controls. [Back navigation](BACK_NAVIGATION.md) remains the parent/exit contract.
 
@@ -30,3 +30,6 @@ Cards/details/player retain watched, current episode, elapsed/total and remainin
 [PLAYER_CONTROLS.md](PLAYER_CONTROLS.md) defines the compact transport, provider-timed corner card, overlay dismissal, background-only sync notices and shared branded actions introduced in 0.12.0.
 
 The 0.13.0 [screen design map](SCREEN_DESIGN.md) defines poster libraries, two-column episodes/history, four-column season/profile-management grids, and the spatial search header/results transition. Search query and Search are index 0/1; result rows begin at index 2. Down enters the corresponding side of the result grid; Up from its first row returns to the field or Search button.
+
+
+In 0.13.1, remote selection is tied to each destination's own column count and viewport. OK activates only the same target that received its initial press; a late action/result change cannot turn a release into a different action. Held OK still opens program options once. Toggle/search/media actions suppress repeat submissions. Busy forms allow Cancel, failed profile loading exposes Retry/Back, and every restored focus scrolls fully into view. Audio/subtitle picker Left/Right stays inside the panel; paired handled player key-up events cannot escape into underlying native views. [Navigation checks](NAVIGATION_CHECKS.md) exercise the production input host with synthetic data and hardware remote events.

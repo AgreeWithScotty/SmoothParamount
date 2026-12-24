@@ -133,11 +133,11 @@ private fun CatalogGrid(model: AppModel, modifier: Modifier, start: Int = 0) {
         val state = rememberLazyGridState(model.scrollIndex, model.scrollOffset)
         val page = model.pageId
         LaunchedEffect(state, page) { snapshotFlow { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }.collect { (index, offset) -> model.rememberScroll(page, index, offset) } }
-        LaunchedEffect(model.listIndex, model.pane, rows.size) {
+        LaunchedEffect(model.listIndex, model.pane, rows.size, columns) {
             if(model.pane == Pane.List && model.listIndex >= start && rows.isNotEmpty()) {
                 val at = model.listIndex - start
                 val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == at }
-                if(item == null || item.offset.y < 0 || item.offset.y + item.size.height > state.layoutInfo.viewportEndOffset) state.animateScrollToItem((at / columns * columns).coerceAtMost(rows.lastIndex))
+                if(item == null || item.offset.y < state.layoutInfo.viewportStartOffset || item.offset.y + item.size.height > state.layoutInfo.viewportEndOffset) state.animateScrollToItem((at / columns * columns).coerceAtMost(rows.lastIndex))
             }
         }
         LaunchedEffect(state, rows, model.player, model.gate) {
@@ -301,9 +301,10 @@ private fun UtilityPage(model: AppModel, modifier: Modifier) {
             val state = rememberLazyGridState(model.scrollIndex, model.scrollOffset)
             val page = model.pageId
             LaunchedEffect(state, page) { snapshotFlow { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }.collect { (index, offset) -> model.rememberScroll(page, index, offset) } }
-            LaunchedEffect(model.listIndex) {
+            LaunchedEffect(model.listIndex, model.pane, model.rows.size) {
+                if(model.pane != Pane.List || model.rows.isEmpty()) return@LaunchedEffect
                 val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == model.listIndex }
-                if(item == null || item.offset.y < 0 || item.offset.y + item.size.height > state.layoutInfo.viewportEndOffset) state.animateScrollToItem(model.listIndex / 2 * 2)
+                if(item == null || item.offset.y < state.layoutInfo.viewportStartOffset || item.offset.y + item.size.height > state.layoutInfo.viewportEndOffset) state.animateScrollToItem(model.listIndex / 2 * 2)
             }
             LazyVerticalGrid(columns = GridCells.Fixed(2), state = state, modifier = Modifier.weight(1.9f), horizontalArrangement = Arrangement.spacedBy(13.dp), verticalArrangement = Arrangement.spacedBy(13.dp), contentPadding = PaddingValues(4.dp)) {
                 if(model.rows.isEmpty()) items(6) { Box(Modifier.height(96.dp).fillMaxWidth().tvPanel()) }
@@ -345,7 +346,11 @@ private fun DiagnosticList(model: AppModel, modifier: Modifier) {
     val state = rememberLazyListState(model.scrollIndex, model.scrollOffset)
     val page = model.pageId
     LaunchedEffect(state, page) { snapshotFlow { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }.collect { (index, offset) -> model.rememberScroll(page, index, offset) } }
-    LaunchedEffect(model.listIndex) { if(state.layoutInfo.visibleItemsInfo.none { it.index == model.listIndex }) state.animateScrollToItem(model.listIndex) }
+    LaunchedEffect(model.listIndex, model.pane, model.rows.size) {
+        if(model.pane != Pane.List || model.rows.isEmpty()) return@LaunchedEffect
+        val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == model.listIndex }
+        if(item == null || item.offset < state.layoutInfo.viewportStartOffset || item.offset + item.size > state.layoutInfo.viewportEndOffset) state.animateScrollToItem(model.listIndex)
+    }
     LazyColumn(state = state, modifier = modifier, verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(4.dp)) {
         items(model.rows.size) { index ->
             val entry = model.rows[index]
@@ -375,7 +380,11 @@ private fun ProfilePage(model: AppModel, modifier: Modifier) {
         val state = rememberLazyGridState(model.scrollIndex, model.scrollOffset)
         val page = model.pageId
         LaunchedEffect(state, page) { snapshotFlow { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }.collect { (index, offset) -> model.rememberScroll(page, index, offset) } }
-        LaunchedEffect(model.listIndex) { if(state.layoutInfo.visibleItemsInfo.none { it.index == model.listIndex }) state.animateScrollToItem(model.listIndex / 4 * 4) }
+        LaunchedEffect(model.listIndex, model.pane, model.rows.size) {
+            if(model.pane != Pane.List || model.rows.isEmpty()) return@LaunchedEffect
+            val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == model.listIndex }
+            if(item == null || item.offset.y < state.layoutInfo.viewportStartOffset || item.offset.y + item.size.height > state.layoutInfo.viewportEndOffset) state.animateScrollToItem(model.listIndex / 4 * 4)
+        }
         LazyVerticalGrid(columns = GridCells.Fixed(4), state = state, horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(5.dp)) {
             items(model.rows.size) { index ->
                 ProfileAvatar(model.rows[index], model.pane == Pane.List && model.listIndex == index, Modifier.fillMaxWidth().height(165.dp).testTag(if(model.pane == Pane.List && model.listIndex == index) "selected-row" else "row-$index")) { model.chooseRow(index) }

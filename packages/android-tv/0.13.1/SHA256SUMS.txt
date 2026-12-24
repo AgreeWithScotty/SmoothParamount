@@ -1,0 +1,2 @@
+9a7a6a6d9f707c2555d5c87d486d04f5b68d5b9382f13dc921e688cb3cd3d9f4  SmoothParamount-0.13.1-navigation.apk
+30c790b6ee0243572dc7cf8f41c5ecf73edf2746840f1b162b6e6fe016d48e15  SmoothParamount-0.13.1-navigation-source.zip

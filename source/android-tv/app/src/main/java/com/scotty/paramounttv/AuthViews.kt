@@ -109,6 +109,7 @@ internal fun AccountField(model: AppModel, index: Int, value: String, onValue: (
             .border(if(selected) 1.5.dp else 0.7.dp, if(selected) TvPalette.Cyan else Color(0xFF2B405C), RoundedCornerShape(8.dp)).padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Glyph(if(secret) "lock" else if(keyboard == KeyboardType.Email) "mail" else "account", TvPalette.Muted, 18.dp)
             BasicTextField(value, onValue, modifier = Modifier.weight(1f).focusRequester(focus).onFocusChanged { if(it.isFocused) { model.gateIndex = index; model.keyboard = 1 } }.testTag(if(selected) "welcome-selected" else label),
+                enabled = model.gate != Gate.Form || model.form?.busy != true,
                 textStyle = CardTitle.copy(fontSize = 17.sp), cursorBrush = SolidColor(TvPalette.Cyan), singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = keyboard), visualTransformation = if(secret) PasswordVisualTransformation() else VisualTransformation.None,
                 decorationBox = { inner -> if(value.isEmpty()) Type(label, ScreenBody.copy(fontSize = 14.sp)); inner() })
@@ -182,7 +183,8 @@ private fun ActionDialog(model: AppModel, form: NativeForm) {
 @Composable
 internal fun ChoiceList(model: AppModel, title: String, rows: List<Entry>) {
     val state = rememberLazyListState()
-    LaunchedEffect(model.gateIndex) {
+    LaunchedEffect(model.gateIndex, rows.size) {
+        if(rows.isEmpty()) return@LaunchedEffect
         val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == model.gateIndex }
         if(item == null || item.offset < 0 || item.offset + item.size > state.layoutInfo.viewportEndOffset) state.animateScrollToItem(model.gateIndex)
     }
@@ -192,7 +194,11 @@ internal fun ChoiceList(model: AppModel, title: String, rows: List<Entry>) {
         Column(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 50.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Eyebrow("A space for every viewer")
             Type(title + "?", ScreenTitle.copy(fontSize = 39.sp), Modifier.padding(top = 12.dp, bottom = 36.dp).testTag("page-title"))
-            LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(30.dp), contentPadding = PaddingValues(5.dp)) {
+            if(model.profilesFailed && rows.isEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(15.dp)) {
+                BrandedAction("Try again", model.gateIndex == 0, "retry", Modifier.testTag(if(model.gateIndex == 0) "selected-row" else "profile-retry")) { model.chooseGate(0) }
+                BrandedAction("Back", model.gateIndex == 1, "back", Modifier.testTag(if(model.gateIndex == 1) "selected-row" else "profile-back")) { model.chooseGate(1) }
+            }
+            else LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(30.dp), contentPadding = PaddingValues(5.dp)) {
                 items(rows.size) { index -> ProfileAvatar(rows[index], model.gateIndex == index, Modifier.width(130.dp).height(166.dp).testTag(if(model.gateIndex == index) "selected-row" else "row-$index")) { model.chooseGate(index) } }
             }
             if(model.message.isNotBlank()) SurfaceNotice(model.message, Modifier.widthIn(max = 620.dp).padding(top = 18.dp))

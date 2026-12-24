@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-24",
+  "version": "0.13.1-navigation",
+  "version_code": 23,
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "build_task": ":app:assembleRelease",
+  "signing_certificate_sha256": "a3e97e6e82c6bd02001e76c7870621deae54618f5a504cb5ee44e085ee969bf8",
+  "checksums": {
+    "SmoothParamount-0.13.1-navigation.apk": "9a7a6a6d9f707c2555d5c87d486d04f5b68d5b9382f13dc921e688cb3cd3d9f4",
+    "SmoothParamount-0.13.1-navigation-source.zip": "30c790b6ee0243572dc7cf8f41c5ecf73edf2746840f1b162b6e6fe016d48e15"
+  },
+  "upload_branches": [
+    "main",
+    "testing"
+  ],
+  "changes": [
+    "per-destination grid strides and full focus visibility across redesigned screens",
+    "restore exact parent selection, search query, profile/PIN and account form caller",
+    "cancel pending account/authentication/playback requests without late screen replacement",
+    "native immersive window and keyboard dismissal restore remote focus",
+    "stable OK target and one-shot media/search actions",
+    "current player Back callback and track picker key containment"
+  ],
+  "navigation_tests": {
+    "passed": 12,
+    "failed": 0,
+    "device": "isolated API 36 emulator",
+    "input": "native Android remote/Back and keyboard"
+  },
+  "release_lint": "passed",
+  "onn_update": {
+    "installed_in_place": true,
+    "native_history_reached": true,
+    "back_returned_to_launcher": true,
+    "provider_media_started": false
+  },
+  "verification_scope": "Signed release and debug APKs compiled with lint. Focused production-host remote checks use isolated synthetic catalogs, native keyboard and hardware key events; no provider streams or private account writes. Existing testing alias and main/testing source only."
+}

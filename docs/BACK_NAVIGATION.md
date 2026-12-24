@@ -1,6 +1,6 @@
-# Back navigation — Smooth Paramount 0.12.0
+# Back navigation — Smooth Paramount 0.13.1
 
-Reviewed December 18, 2026. This is the implementation map for the native Android TV app.
+Reviewed December 24, 2026. This is the implementation map for the native Android TV app.
 
 Android's [TV navigation guide](https://developer.android.com/training/tv/get-started/navigation) and [TV navigation design guide](https://developer.android.com/design/ui/tv/guides/foundations/navigation-on-tv) require a predictable previous destination, a fixed start destination and an eventual path to the launcher. The left navigation drawer takes focus when leaving root content. An exit confirmation or navigation loop must not block departure. These rules replace this app's earlier double-Back exit gate.
 
@@ -19,7 +19,7 @@ Paramount's [Android TV help](https://cbsi.my.salesforce-sites.com/CBSi/articles
 | Provider credits Next episode prompt | Dismiss the small card and keep credits playing full screen. With controls also hidden, the next Back returns to the caller. |
 | Live channel guide or live event/program page | Return one destination to its originating channel/category list. In-app live playback returns through its calling title screen. |
 | Search results | Return to the search entry page with its typed query and selection. Submitting a replacement search replaces the results destination rather than accumulating duplicate results screens. |
-| Root content in Home, TV, Movies, Collections, Live, Sports, My List, In Progress, Search, Settings or Account | Focus the navigation drawer and scroll to the start of that root page. |
+| Root content in Home, TV, Movies, Collections, Live, Sports, My List, In Progress, Search, Settings or Account | Focus the navigation drawer and retain the selected card and viewport. |
 | Top menu in a non-Home root section | Return to Home's root menu. |
 | Home root menu | Finish the activity and return to Android TV/Google TV. No confirmation and no second timed press. |
 | Welcome opened from the launcher | Finish the activity. |
@@ -44,3 +44,13 @@ The production change was assembled as the signed 0.7.1 APK. The existing exit a
 Home in 0.11.0 contains actual program rows and a featured action. Back from a title closes its details first; Back from See all restores that provider row and its selected card/viewport. At the Home root, Back opens the navigation drawer and the next Back exits. Nested destinations still pop their actual parent even when the drawer has focus.
 
 The normal show path is seasons > episodes > episode details > playback. Back reverses that exact parent path and retains each selection/viewport. The transport dismissal is an active-overlay rule, not an exit-confirmation gate.
+
+## Redesigned-screen navigation — 0.13.1
+
+Each retained destination now stores its own grid column count, so the first directional press after Back uses that screen's layout immediately. Catalogs, utility dashboards, diagnostics and profile galleries scroll the entire selected control into view. Drawer focus does not reset their viewport.
+
+Email, creation and recovery cancellation restores the Welcome action that opened them. PIN cancellation restores the selected protected profile. Failed profile loading offers remote-reachable Retry and Back, with Retry retaining the original caller. Busy account forms keep Cancel reachable. Nested delete confirmation returns to the edited profile and its Continue action without submitting it.
+
+The shared native input host handles keyboard dismissal before leaving the screen, restores remote focus after keyboard/system-window dismissal and activity resume, and gives its Back handler precedence over text-field callbacks. Immersive native window handling retains keyboard insets. Search Back preserves submitted and edited query text. Cancelled authentication, account and playback work cannot install late navigation results.
+
+Player Back reads current recomposed overlay state: tracks, focused provider credits card, transport, then caller. Held Back does not traverse multiple destinations; distinct rapid Back presses are not blocked by a timer. See [navigation regression coverage](NAVIGATION_CHECKS.md).

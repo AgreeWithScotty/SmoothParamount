@@ -1,15 +1,17 @@
 package com.scotty.paramounttv
 
 import android.os.Bundle
-import android.view.View
+import android.view.WindowManager
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        configureTvWindow()
         val browse = sourceOverride ?: AndroidBrowse(this)
         val openHistory = intent.action == "com.agreewithscotty.smoothparamount.VIEW_HISTORY"
         setContent { TvApp(browse, openHistory) }
@@ -18,5 +20,17 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Instrumented tests install a fake catalog here. Production leaves it null. */
         var sourceOverride: Browse? = null
+    }
+}
+
+/** Immersive TV chrome while retaining IME inset/dismissal delivery. */
+internal fun ComponentActivity.configureTvWindow() {
+    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+    window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    WindowCompat.setDecorFitsSystemWindows(window, false)
+    WindowCompat.getInsetsController(window, window.decorView).apply {
+        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        hide(WindowInsetsCompat.Type.systemBars())
     }
 }

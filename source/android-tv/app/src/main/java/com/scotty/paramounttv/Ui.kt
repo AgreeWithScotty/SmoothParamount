@@ -82,27 +82,67 @@ fun TvApp(browse: Browse, openHistory: Boolean = false) {
     LaunchedEffect(Unit) { browse.playbackEvent("ui_design", "discovery_v2"); model.start() }
     LaunchedEffect(browse.accountViewingRevision) { model.accountViewingChanged() }
     DisposableEffect(model) { onDispose { browse.cancelAuthentication() } }
+    TvNavigationHost(model)
+}
+
+/** Shared production input/Back host, also used by silent native navigation fixtures. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TvNavigationHost(model: AppModel) {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val focusScope = rememberCoroutineScope()
     val rootFocus = remember { FocusRequester() }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val imeVisible = WindowInsets.isImeVisible
-    BackHandler {
-        if (imeVisible) {
-            keyboard?.hide(); model.keyboard = 0; rootFocus.requestFocus()
-        } else model.back()
+    val localView = androidx.compose.ui.platform.LocalView.current
+    val view = androidx.activity.compose.LocalActivity.current?.window?.decorView ?: localView
+    var nativeImeVisible by remember { mutableStateOf(false) }
+    // Floating TV keyboards need not resize the app or dispatch a new layout.
+    // Observe native visibility only while a field is editing.
+    DisposableEffect(view, model.keyboard > 0) {
+        val observer = object : Runnable {
+            var wasVisible = false
+            override fun run() {
+                if(model.keyboard <= 0) return
+                val visible = androidx.core.view.ViewCompat.getRootWindowInsets(view)
+                    ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+                nativeImeVisible = visible
+                if(wasVisible && !visible) {
+                    model.keyboard = 0; focusManager.clearFocus(force = true); rootFocus.requestFocus()
+                    return
+                }
+                wasVisible = visible
+                view.postDelayed(this, 80)
+            }
+        }
+        if(model.keyboard > 0) view.post(observer) else nativeImeVisible = false
+        onDispose { view.removeCallbacks(observer) }
     }
+    val imeVisible = WindowInsets.isImeVisible || nativeImeVisible
     LaunchedEffect(imeVisible) {
         if (!imeVisible && model.keyboard > 0) {
-            model.keyboard = 0; rootFocus.requestFocus()
+            model.keyboard = 0; focusManager.clearFocus(force = true); rootFocus.requestFocus()
         }
     }
-    LaunchedEffect(model.gate, model.player, model.keyboard, model.pane, model.listIndex) {
+    LaunchedEffect(model.gate, model.gateIndex, model.player, model.keyboard, model.pane, model.listIndex) {
         val query = model.pane == Pane.List && model.selected()?.action == "query"
         val typing = model.keyboard > 0 && (model.gate == Gate.Password || model.gate == Gate.Pin || model.gate == Gate.Form || query)
         if (model.player == null && !typing) rootFocus.requestFocus()
     }
+    LaunchedEffect(model.keyboard) { if(model.keyboard == 0) keyboard?.hide() }
+    DisposableEffect(lifecycle, model) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if(event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) focusScope.launch {
+                withFrameNanos { }
+                if(model.player == null && model.keyboard == 0) rootFocus.requestFocus()
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     MaterialTheme {
         Box(
-            Modifier.fillMaxSize().background(Ink).focusRequester(rootFocus).focusable()
+            Modifier.fillMaxSize().background(Ink).testTag("tv-remote-root").focusRequester(rootFocus).focusable()
                 .onPreviewKeyEvent { event ->
                     if (event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK) false
                     else if (model.player != null) false
@@ -121,6 +161,13 @@ fun TvApp(browse: Browse, openHistory: Boolean = false) {
                 else -> Welcome(model)
             }
         }
+    }
+    // Register after text fields so their internal Back callback cannot leave
+    // our remote selection in typing mode after consuming the same press.
+    BackHandler {
+        if (imeVisible || model.keyboard > 0) {
+            keyboard?.hide(); model.keyboard = 0; focusManager.clearFocus(force = true); rootFocus.requestFocus()
+        } else model.back()
     }
 }
 
@@ -141,6 +188,12 @@ private fun Details(model: AppModel) {
     val mark = model.browse.viewing(entry)
     val current = model.browse.seriesCurrent(entry)
     val actions = model.actionsFor(entry)
+    var previousActions by remember(entry.ref, entry.title) { mutableStateOf(actions) }
+    LaunchedEffect(actions) {
+        val selectedAction = previousActions.getOrNull(model.inspector)
+        model.inspector = actions.indexOf(selectedAction).takeIf { it >= 0 } ?: model.inspector.coerceIn(0, (actions.size - 1).coerceAtLeast(0))
+        previousActions = actions
+    }
     val actionScroll = rememberLazyListState()
     val detailScroll = rememberScrollState()
     var previousScrollTick by remember(entry.ref, entry.title) { androidx.compose.runtime.mutableIntStateOf(model.detailScrollTick) }

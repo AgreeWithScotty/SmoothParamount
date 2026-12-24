@@ -1,6 +1,6 @@
-# Smooth Paramount 0.13.0
+# Smooth Paramount 0.13.1
 
-Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.13.0-design` (versionCode 22).
+Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.13.1-navigation` (versionCode 23).
 
 ## Design
 

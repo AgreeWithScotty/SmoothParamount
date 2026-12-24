@@ -175,16 +175,15 @@ fun PlayerScreen(model: AppModel) {
             "return" -> model.player = null
         }
     }
-    DisposableEffect(player, lifecycle) {
-        model.playerBack = {
-            when {
-                picking -> { picking = false; controls = true }
-                earlyPrompt && zone == PlayerFocus.Next -> dismissPrompt()
-                controls && !failed && !finished -> { controls = false; zone = PlayerFocus.Transport }
-                earlyPrompt -> dismissPrompt()
-                else -> model.player = null
-            }
+    BindPlayerBack(model) {
+        when(playerBackDestination(picking, earlyPrompt, zone, controls, failed, finished)) {
+            PlayerBackDestination.Tracks -> { picking = false; controls = true }
+            PlayerBackDestination.Credits -> dismissPrompt()
+            PlayerBackDestination.Transport -> { controls = false; zone = PlayerFocus.Transport }
+            PlayerBackDestination.Caller -> model.player = null
         }
+    }
+    DisposableEffect(player, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if(event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 player?.let { model.browse.checkpoint(plan, it.currentPosition, maxOf(duration, it.duration.takeIf { d -> d > 0 } ?: plan.durationMs), finished || handedOffAtCredits || it.playbackState == Player.STATE_ENDED, "background"); it.pause() }
@@ -192,7 +191,7 @@ fun PlayerScreen(model: AppModel) {
             }
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); model.playerBack = null }
+        onDispose { lifecycle.removeObserver(observer) }
     }
     DisposableEffect(player) {
         onDispose {
@@ -201,7 +200,8 @@ fun PlayerScreen(model: AppModel) {
         }
     }
     Box(Modifier.fillMaxSize().background(Color.Black).testTag("screen-player").focusRequester(playerFocus).focusable().onPreviewKeyEvent { event ->
-        if(event.type != KeyEventType.KeyDown || event.key == Key.Back) return@onPreviewKeyEvent false
+        if(event.key == Key.Back) return@onPreviewKeyEvent false
+        if(event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent playerRemoteKey(event.key)
         val repeat = event.nativeKeyEvent.repeatCount
         val confirm = event.key in listOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
         if(confirm && repeat > 0) return@onPreviewKeyEvent true
@@ -225,6 +225,7 @@ fun PlayerScreen(model: AppModel) {
             else -> Unit
         }
         if(picking) return@onPreviewKeyEvent when(event.key) {
+            Key.DirectionLeft, Key.DirectionRight -> true
             Key.DirectionDown -> { trackIndex = (trackIndex + 1).coerceAtMost((tracks.size - 1).coerceAtLeast(0)); true }
             Key.DirectionUp -> { trackIndex = (trackIndex - 1).coerceAtLeast(0); true }
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { tracks.getOrNull(trackIndex)?.let { chooseTrack(player, it) }; picking = false; controls = true; true }

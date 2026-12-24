@@ -2,22 +2,15 @@ package com.scotty.paramounttv
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.MaterialTheme
 import com.scotty.paramounttv.catalog.*
 import kotlinx.coroutines.delay
 
@@ -25,12 +18,12 @@ import kotlinx.coroutines.delay
 class DesignPreviewActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureTvWindow()
         val mode = intent.getStringExtra("mode").orEmpty()
         setContent {
             val scope = rememberCoroutineScope()
             val source = remember { DesignPreviewBrowse(mode) }
-            val model = remember { AppModel(source, scope).also { it.prime() } }
-            val focus = remember { FocusRequester() }
+            val model = remember { AppModel(source, scope, { finish() }).also { it.prime() } }
             LaunchedEffect(mode) {
                 when(mode) {
                     "welcome" -> model.gate = Gate.Welcome
@@ -57,23 +50,11 @@ class DesignPreviewActivity : ComponentActivity() {
                 }
                 delay(150)
                 if(model.gate == Gate.App && model.pane != Pane.Inspector) model.pane = Pane.List
-                focus.requestFocus()
                 android.util.Log.i("SmoothDesign", "ready:$mode kind=${model.pageKind} rows=${model.rows.size} pane=${model.pane}")
             }
-            BackHandler { model.back() }
-            MaterialTheme {
-                Box(Modifier.fillMaxSize().background(TvPalette.Ink).focusRequester(focus).focusable().onPreviewKeyEvent { model.remoteKey(it.nativeKeyEvent, it.key) }) {
-                    when(model.gate) {
-                        Gate.App -> Magazine(model)
-                        Gate.Profiles -> ChoiceList(model, "Who's watching", model.rows)
-                        Gate.Password -> PasswordScreen(model)
-                        Gate.Code -> CodeScreen(model)
-                        Gate.Pin -> PinScreen(model)
-                        Gate.Form -> AccountForm(model)
-                        else -> Welcome(model)
-                    }
-                    Type("SILENT DESIGN PREVIEW · NO ACCOUNT / MEDIA", ScreenBody.copy(fontSize = 8.sp, color = Color(0xFF6B829D)), Modifier.align(Alignment.BottomEnd).background(TvPalette.Ink).padding(5.dp))
-                }
+            Box(Modifier.fillMaxSize()) {
+                TvNavigationHost(model)
+                Type("SILENT DESIGN PREVIEW · NO ACCOUNT / MEDIA", ScreenBody.copy(fontSize = 8.sp, color = Color(0xFF6B829D)), Modifier.align(Alignment.BottomEnd).background(TvPalette.Ink).padding(5.dp))
             }
         }
     }
@@ -109,7 +90,7 @@ private class DesignPreviewBrowse(private val mode: String) : Browse {
         "profiles" -> profileRows
         "manage-profiles" -> profileRows.map { it.copy(action = "edit-profile") } + Entry("Add profile", action = "new-profile")
         "channels" -> (1..9).map { Entry("Live channel $it", "News and entertainment", action = "guide", ref = "channel-$it", extra = "live") }
-        "settings", "account" -> listOf(Entry("Profiles", "Switch your viewing profile", action = "manage-profiles"), Entry("Viewing history", "Watched episodes and current progress", action = "history"), Entry("Browsing previews", "Off", action = "toggle-previews"), Entry("Play next episode automatically", "On", action = "toggle-autoplay"), Entry("Subtitles by default", "Off", action = "toggle-subtitles"), Entry("Subscription", "Manage your plan", action = "subscription"), Entry("Devices", "Account access", action = "devices"), Entry("Help and support", "Find answers", action = "help"), Entry("Diagnostics", "Save or share the report", action = "diagnostics"), Entry("Version", "0.13.0-design", action = "none"))
+        "settings", "account" -> listOf(Entry("Profiles", "Switch your viewing profile", action = "manage-profiles"), Entry("Viewing history", "Watched episodes and current progress", action = "history"), Entry("Browsing previews", "Off", action = "toggle-previews"), Entry("Play next episode automatically", "On", action = "toggle-autoplay"), Entry("Subtitles by default", "Off", action = "toggle-subtitles"), Entry("Subscription", "Manage your plan", action = "subscription"), Entry("Devices", "Account access", action = "devices"), Entry("Help and support", "Find answers", action = "help"), Entry("Diagnostics", "Save or share the report", action = "diagnostics"), Entry("Version", BuildConfig.VERSION_NAME, action = "none"))
         "help" -> listOf(Entry("Getting started", "Use the D-pad to explore. Choose a show, then its season and episode.", action = "information"), Entry("Sign-in help", "Recover access to your account", action = "recover"), Entry("Playback help", "Connection and device information", action = "information"), Entry("Manage subscription", "Plan and billing information", action = "billing-help"))
         "diagnostics" -> listOf(Entry("Save report", "Complete redacted report", action = "report-save"), Entry("Share report", "Choose an application", action = "report-share")) + (1..8).map { Entry("{\"time\":\"2026-12-24T10:00:00Z\",\"stage\":\"layout_preview\",\"outcome\":\"synthetic_fixture\",\"http\":200}", action = "none") }
         else -> emptyList()

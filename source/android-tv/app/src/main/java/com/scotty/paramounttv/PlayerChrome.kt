@@ -176,9 +176,9 @@ internal fun PlayerFailure(note: String, selected: Int, onAction: (Int) -> Unit,
 @Composable
 internal fun PlayerTracks(labels: List<String>, selected: Int, onChoose: (Int) -> Unit, modifier: Modifier) {
     val state = rememberLazyListState()
-    LaunchedEffect(selected) {
+    LaunchedEffect(selected, labels.size) {
         val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == selected }
-        if(item == null || item.offset < 0 || item.offset + item.size > state.layoutInfo.viewportEndOffset) state.animateScrollToItem(selected)
+        if(item == null || item.offset < state.layoutInfo.viewportStartOffset || item.offset + item.size > state.layoutInfo.viewportEndOffset) state.animateScrollToItem(selected)
     }
     Column(modifier.width(320.dp).tvPanel().padding(18.dp).testTag("player-track-picker")) {
         Type("Audio & subtitles", playerType.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold))
