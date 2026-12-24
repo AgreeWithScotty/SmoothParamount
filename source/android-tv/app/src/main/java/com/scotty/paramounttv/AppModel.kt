@@ -59,6 +59,8 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     var spine by mutableIntStateOf(0)
     var rows by mutableStateOf<List<Entry>>(emptyList())
     var status by mutableStateOf("")
+    var loading by mutableStateOf(false)
+        private set
     var query by mutableStateOf("")
     var player by mutableStateOf<Plan?>(null)
     var playerBack: (() -> Unit)? = null
@@ -66,6 +68,8 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         private set
     private var detailEntry by mutableStateOf<Entry?>(null)
     var inspector by mutableIntStateOf(0)
+    var detailScrollTick by mutableIntStateOf(0)
+        private set
     var keyboard by mutableIntStateOf(0)
     var submitTick by mutableIntStateOf(0)
     var pinSubmitTick by mutableIntStateOf(0)
@@ -125,6 +129,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     val listIndex: Int get() = stack.lastOrNull()?.index ?: 0
     val pageTitle: String get() = stack.lastOrNull()?.title ?: section.label
     val pageKind: String get() = stack.lastOrNull()?.load?.kind.orEmpty()
+    val seriesTitle: String get() = stack.lastOrNull { it.load.kind == "show" }?.title.orEmpty()
     val pageId: Long get() = stack.lastOrNull()?.id ?: 0
     val scrollIndex: Int get() = stack.lastOrNull()?.scrollIndex ?: 0
     val scrollOffset: Int get() = stack.lastOrNull()?.scrollOffset ?: 0
@@ -268,6 +273,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
 
     fun actionsFor(entry: Entry?): List<String> {
         if (entry == null) return emptyList()
+        if(entry.action == "none") return listOf("Cancel")
         if (resumeChecking[entry.ref] == true) return listOf("Cancel")
         val names = ArrayList<String>()
         val libraryId = if (entry.episodeNumber > 0 && entry.seriesId.isNotBlank()) entry.seriesId else playId(entry)
@@ -401,6 +407,12 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         actionsFor(selected()).getOrNull(index)?.let { runAction(it) }
     }
 
+    fun chooseGate(index: Int) {
+        if(gate == Gate.App || player != null) return
+        gateIndex = index
+        activate()
+    }
+
     private fun move(delta: Int) {
         when (gate) {
             Gate.Welcome -> gateIndex = (gateIndex + delta).coerceIn(0, 4)
@@ -408,10 +420,10 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             Gate.Password -> gateIndex = (gateIndex + delta).coerceIn(0, 3)
             Gate.Pin -> gateIndex = (gateIndex + delta).coerceIn(0, 2)
             Gate.Form -> if (form?.busy != true) gateIndex = (gateIndex + delta).coerceIn(0, (form?.fields?.size ?: 0) + 1)
-            Gate.Profiles -> if (rows.isNotEmpty()) gateIndex = (gateIndex + delta).coerceIn(0, rows.lastIndex)
+            Gate.Profiles -> Unit
             Gate.App -> when (pane) {
                 Pane.Spine -> moveSpine(delta)
-                Pane.Inspector -> Unit
+                Pane.Inspector -> detailScrollTick += delta
                 Pane.List -> if(discovery) moveDiscovery(delta) else moveList(delta)
             }
         }
@@ -427,17 +439,31 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
 
     private fun linearPage(): Boolean {
         val kind = stack.lastOrNull()?.load?.kind ?: return false
-        return kind in setOf("settings", "account", "diagnostics", "search", "profiles", "manage-profiles", "subscription", "devices", "help")
+        return kind == "diagnostics"
     }
 
     private fun moveList(delta: Int) {
         if (rows.isEmpty() || stack.isEmpty()) return
         val frame = stack.last()
+        if(pageKind == "search") {
+            val next = when {
+                frame.index < 2 && delta < 0 -> frame.index
+                frame.index < 2 && rows.size > 2 -> (2 + if(frame.index == 1) gridColumns - 1 else 0).coerceAtMost(rows.lastIndex)
+                frame.index < 2 -> frame.index
+                delta < 0 && frame.index - 2 < gridColumns -> if((frame.index - 2) % gridColumns == gridColumns - 1) 1 else 0
+                delta > 0 && (frame.index - 2) / gridColumns == (rows.lastIndex - 2) / gridColumns -> frame.index
+                delta > 0 && frame.index + gridColumns > rows.lastIndex -> frame.index
+                else -> (frame.index + delta.sign * gridColumns).coerceIn(2, rows.lastIndex)
+            }
+            stack[stack.lastIndex] = frame.copy(index = next)
+            return
+        }
         val step = if (linearPage()) delta else delta.sign * gridColumns
         if (step < 0 && (linearPage() && frame.index == 0 || !linearPage() && frame.index < gridColumns)) {
             return
         }
         if (step > 0 && !linearPage() && frame.index / gridColumns == rows.lastIndex / gridColumns) return
+        if(step > 0 && !linearPage() && frame.index + step > rows.lastIndex) return
         val next = (frame.index + step).coerceIn(0, rows.lastIndex)
         stack[stack.lastIndex] = frame.copy(index = next)
         inspector = 0
@@ -447,7 +473,13 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     private fun nudge(direction: com.scotty.paramounttv.catalog.Direction) {
         if (rows.isEmpty() || stack.isEmpty() || pane != Pane.List || linearPage()) return
         val frame = stack.last()
-        val column = frame.index % gridColumns
+        if(pageKind == "search" && frame.index < 2) {
+            if(direction == com.scotty.paramounttv.catalog.Direction.Left && frame.index == 0) pane = Pane.Spine
+            else stack[stack.lastIndex] = frame.copy(index = if(direction == com.scotty.paramounttv.catalog.Direction.Left) 0 else 1)
+            return
+        }
+        val offset = if(pageKind == "search") 2 else 0
+        val column = (frame.index - offset) % gridColumns
         if (direction == com.scotty.paramounttv.catalog.Direction.Left && column == 0) { pane = Pane.Spine; return }
         val next = when (direction) {
             com.scotty.paramounttv.catalog.Direction.Left -> if (column > 0) frame.index - 1 else frame.index
@@ -463,16 +495,18 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
 
     private fun left() {
         if (gate == Gate.Form) { changeFormOption(-1); return }
+        if(gate == Gate.Profiles) { gateIndex = (gateIndex - 1).coerceAtLeast(0); return }
         if (gate != Gate.App) return
         when (pane) {
             Pane.Spine -> Unit
-            Pane.List -> if(discovery) nudgeDiscovery(-1) else if(linearPage()) pane = Pane.Spine else nudge(com.scotty.paramounttv.catalog.Direction.Left)
+            Pane.List -> if(rows.isEmpty()) pane = Pane.Spine else if(discovery) nudgeDiscovery(-1) else if(linearPage()) pane = Pane.Spine else nudge(com.scotty.paramounttv.catalog.Direction.Left)
             Pane.Inspector -> inspector = (inspector - 1).coerceAtLeast(0)
         }
     }
 
     private fun right() {
         if (gate == Gate.Form) { changeFormOption(1); return }
+        if(gate == Gate.Profiles) { gateIndex = (gateIndex + 1).coerceAtMost(rows.lastIndex.coerceAtLeast(0)); return }
         if (gate != Gate.App) return
         when (pane) {
             Pane.Spine -> if(rows.isNotEmpty()) pane = Pane.List
@@ -528,6 +562,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     private fun open(entry: Entry?) {
         if (entry == null) return
         when (entry.action) {
+            "none" -> if(pageKind == "show" && entry.detail.isNotBlank()) openDetails()
             "play" -> openDetails()
             "guide" -> push(Load("guide", entry.ref), entry.title + " guide")
             "show" -> push(Load("show", entry.ref), entry.title)
@@ -851,6 +886,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     }
 
     private fun stopLoads() {
+        loading = false
         loadRevision++
         job?.cancel(); moreJob?.cancel()
         discoveryJob?.cancel(); discoveryJob = null
@@ -898,6 +934,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         rows = if (current.load.kind in setOf("mine", "progress")) saved else saved.ifEmpty { current.items.orEmpty() }
         if (rows.isNotEmpty()) stack[stack.lastIndex] = current.copy(index = current.index.coerceIn(0, rows.lastIndex))
         status = ""
+        loading = true
         job = scope.launch {
             try {
                 val raw = if (current.load.kind == "search") {
@@ -924,7 +961,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             } catch (error: Exception) {
                 if (!currentLoad(current.id, revision)) return@launch
                 if ((error as? ApiException)?.http == 401 || (error as? ApiException)?.code in setOf("SIGN_IN_REQUIRED", "AUTHENTICATED_ACCOUNT_NOT_RETURNED")) {
-                    rows = listOf(Entry("Sign in again", "Your Paramount+ session expired.", action = "sign-in")); status = ""; return@launch
+                    showLoadFailure(current.load, Entry("Sign in again", "Your Paramount+ session expired.", action = "sign-in")); status = ""; return@launch
                 }
                 if (rows.isNotEmpty()) {
                     status = userMessage(error)
@@ -932,9 +969,11 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
                     return@launch
                 }
                 val code = (error as? ApiException)?.code ?: "REQUEST_FAILED"
-                rows = if (code == "SIGN_IN_REQUIRED") listOf(Entry("Sign in to open this", code, "", "sign-in"))
-                else listOf(Entry("Try again", userMessage(error), "", "retry"))
+                showLoadFailure(current.load, if(code == "SIGN_IN_REQUIRED") Entry("Sign in to open this", userMessage(error), action = "sign-in")
+                    else Entry("Try again", userMessage(error), action = "retry"))
                 status = ""
+            } finally {
+                if(currentLoad(current.id, revision)) loading = false
             }
         }
     }
@@ -948,6 +987,11 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             error is java.io.IOException && error !is ApiException -> "Could not connect to Paramount+. Check the connection and try again."
             else -> "Paramount+ could not complete the request. Try again."
         }
+    }
+
+    private fun showLoadFailure(load: Load, entry: Entry) {
+        rows = (if(load.kind == "search") searchControls(query) else emptyList()) + entry
+        if(stack.isNotEmpty()) stack[stack.lastIndex] = stack.last().copy(index = if(load.kind == "search") 2 else 0, items = rows, next = null)
     }
 
     private fun maybeMore(index: Int) {
@@ -1004,11 +1048,13 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
 
     private suspend fun searchRows(text: String): List<Entry> {
         val results = if (text.isBlank()) emptyList() else browse.first(Load("search", text)).items
-        return listOf(
+        return searchControls(text) + results
+    }
+
+    private fun searchControls(text: String): List<Entry> = listOf(
             Entry("Title", text, "", "query"),
             Entry("Search", if (text.isBlank()) "Type a title, then choose Search" else "Results for $text", "", "submit-search"),
-        ) + results
-    }
+        )
 
     private fun startCode() {
         poll?.cancel()

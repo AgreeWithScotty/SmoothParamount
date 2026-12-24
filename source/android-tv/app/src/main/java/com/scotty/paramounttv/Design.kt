@@ -114,6 +114,11 @@ internal fun Glyph(name: String, color: Color = TvPalette.White, size: Dp = 20.d
             "play" -> drawPath(Path().apply{moveTo(8f*u,4f*u);lineTo(21f*u,12f*u);lineTo(8f*u,20f*u);close()},color)
             "next" -> { drawPath(Path().apply{moveTo(5f*u,4f*u);lineTo(17f*u,12f*u);lineTo(5f*u,20f*u);close()},color); line(20f,4f,20f,20f) }
             "check" -> path(5f,12f,10f,17f,20f,7f)
+            "captions" -> { drawRoundRect(color,Offset(2f*u,5f*u),Size(20f*u,14f*u),CornerRadius(2f*u),style=stroke); path(10f,9f,7f,9f,6f,12f,7f,15f,10f,15f); path(18f,9f,15f,9f,14f,12f,15f,15f,18f,15f) }
+            "mail" -> { drawRoundRect(color,Offset(2f*u,5f*u),Size(20f*u,14f*u),CornerRadius(2f*u),style=stroke); path(3f,6f,12f,13f,21f,6f) }
+            "document" -> { path(6f,2f,15f,2f,20f,7f,20f,22f,6f,22f,6f,2f); path(15f,2f,15f,8f,20f,8f); line(9f,12f,17f,12f); line(9f,16f,17f,16f) }
+            "card" -> { drawRoundRect(color,Offset(2f*u,5f*u),Size(20f*u,14f*u),CornerRadius(2f*u),style=stroke); line(2f,10f,22f,10f); line(6f,15f,10f,15f) }
+            "information" -> { drawCircle(color,9f*u,Offset(12f*u,12f*u),style=stroke); line(12f,11f,12f,17f); drawCircle(color,1f*u,Offset(12f*u,7f*u)) }
             "back" -> { path(14f,5f,7f,12f,14f,19f); line(7f,12f,21f,12f) }
             "retry" -> { drawArc(color,40f,280f,false,Offset(4f*u,4f*u),Size(16f*u,16f*u),style=stroke); path(21f,3f,21f,9f,15f,9f) }
             "lock" -> { drawRoundRect(color,Offset(5f*u,10f*u),Size(14f*u,11f*u),CornerRadius(2f*u),style=stroke); drawArc(color,180f,180f,false,Offset(8f*u,2f*u),Size(8f*u,14f*u),style=stroke) }

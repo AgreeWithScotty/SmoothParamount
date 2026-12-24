@@ -1,0 +1,28 @@
+{
+  "date": "2026-12-24",
+  "version": "0.13.0-design",
+  "version_code": 22,
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "build_task": ":app:assembleRelease",
+  "signing_certificate_sha256": "a3e97e6e82c6bd02001e76c7870621deae54618f5a504cb5ee44e085ee969bf8",
+  "checksums": {
+    "SmoothParamount-0.13.0-design.apk": "e20d9856281b4bbfadd151d923108bd66b5b158005f6fe5dae93d45a092ca13e",
+    "SmoothParamount-0.13.0-design-source.zip": "c97d8b8507600a2bff08a22768bc5ba5cbb9ac0df6831a5443b4f085c38d08b3"
+  },
+  "upload_branches": [
+    "main",
+    "testing"
+  ],
+  "changes": [
+    "shared typography, glass surfaces, cyan focus, status chips, notices and empty states across the application",
+    "new numbered season cards and wide episode/history/continue cards",
+    "responsive poster libraries and spatial search header/results grid",
+    "settings/account/help icon dashboards and diagnostic event list",
+    "horizontal profile selection and profile-management gallery",
+    "redesigned activation, email, PIN, creation/recovery forms and account confirmations",
+    "shared compact player panels and persistent detail actions with scrollable information",
+    "native error/loading handling retains search controls and reachable menu",
+    "debug-only silent screen fixtures excluded from release"
+  ],
+  "verification_scope": "Signed release and isolated debug APKs compiled. Silent native layout fixtures cover catalog, seasons, episodes, search, libraries, profiles, account/settings/help, authentication, confirmations, player panels and empty/error/loading states. No account credentials, private screenshots or live media are included."
+}

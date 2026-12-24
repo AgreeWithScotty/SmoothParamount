@@ -1,8 +1,8 @@
 # Smooth Paramount — Android TV
 
-Version **0.12.1-watched** is the US Paramount+ client in Kotlin and Jetpack Compose for TV. It uses native Media3 playback and the ONN D-pad. No WebView, browser playback, or official-app handoff is used. Saved account-profile history remains visible through connection failures; session recovery and pending completion sync retry automatically.
+Version **0.13.0-design** is the US Paramount+ client in Kotlin and Jetpack Compose for TV. It uses native Media3 playback and the ONN D-pad. No WebView, browser playback, or official-app handoff is used. Saved account-profile history remains visible through connection failures; session recovery and pending completion sync retry automatically. The redesigned visual system now covers seasons, episodes, poster libraries, search, profiles, authentication, account/settings/help and confirmations. See [the complete screen design map](../../docs/SCREEN_DESIGN.md).
 
-Install the APK in [packages/android-tv/0.12.1](../../packages/android-tv/0.12.1/). The application ID remains `com.agreewithscotty.smoothparamount`. This build uses the original local private-preview signing key. The Cursor-built 0.4.2/0.4.3 debug certificate differs; those installations need a fresh install and sign-in. Later builds using the private-preview key can update this build in place.
+Install the APK in [packages/android-tv/0.13.0](../../packages/android-tv/0.13.0/). The application ID remains `com.agreewithscotty.smoothparamount`. This build uses the original local private-preview signing key. The Cursor-built 0.4.2/0.4.3 debug certificate differs; those installations need a fresh install and sign-in. Later builds using the private-preview key can update this build in place.
 
 Activation-code and email sign-in call Paramount+ directly. Account status must return an authenticated profile before login is accepted. The activation code is shown only on the TV; use paramountplus.com/androidtv on your own device. Passwords and activation codes are never saved. Cookies, the local per-profile saved list and viewing history use Android Keystore AES-GCM storage.
 

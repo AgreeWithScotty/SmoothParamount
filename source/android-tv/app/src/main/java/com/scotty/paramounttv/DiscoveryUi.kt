@@ -47,6 +47,7 @@ private val heading = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 20
 internal fun NavigationRail(model: AppModel) {
     val expanded = model.pane == Pane.Spine
     val width by animateDpAsState(if(expanded) 238.dp else 66.dp, tween(180), label = "drawer-width")
+    val labelsVisible = expanded && width > 210.dp
     val state = rememberLazyListState()
     LaunchedEffect(model.spine) {
         val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == model.spine }
@@ -55,7 +56,7 @@ internal fun NavigationRail(model: AppModel) {
     if(expanded) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xB8000000), 0.45f to Color(0x50000000), 1f to Color.Transparent)))
     Column(Modifier.width(width).fillMaxHeight().background(Brush.horizontalGradient(listOf(Color(0xFF060B14), Color(0xFA060B14)))).padding(horizontal = 12.dp, vertical = 20.dp)) {
         Box(Modifier.fillMaxWidth().height(58.dp), contentAlignment = Alignment.CenterStart) {
-            if(expanded) BrandMark(Modifier.padding(start = 5.dp).width(195.dp))
+            if(labelsVisible) BrandMark(Modifier.padding(start = 5.dp).width(195.dp))
             else MountainSymbol(38.dp)
         }
         LazyColumn(state = state, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
@@ -63,16 +64,16 @@ internal fun NavigationRail(model: AppModel) {
                 val focused = model.spine == index && expanded
                 val active = model.spine == index
                 val shape = RoundedCornerShape(8.dp)
-                Row(Modifier.fillMaxWidth().height(33.dp).background(if(focused) white else if(active) Color(0xFF17385B) else Color.Transparent, shape)
+                Row(Modifier.fillMaxWidth().height(33.dp).background(Brush.horizontalGradient(if(focused) listOf(Color(0xFF247FE3), Color(0xFF164C89)) else if(active) listOf(Color(0xFF17385B), Color(0xFF142B46)) else listOf(Color.Transparent, Color.Transparent)), shape)
                     .focusProperties { canFocus = false }.clickable { model.chooseSection(index) }
                     .semantics { selected = active; contentDescription = section.label }.padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(17.dp)) {
-                    Glyph(section.name, if(focused) ink else if(active) TvPalette.Cyan else subdued, 20.dp)
-                    if(expanded) Type(when(section) { Section.Tv -> "Shows"; Section.Live -> "Live TV"; Section.Progress -> "Keep Watching"; else -> section.label }, heading.copy(fontSize = 15.sp, fontWeight = if(active) FontWeight.Bold else FontWeight.Medium, color = if(focused) ink else white), Modifier.testTag(if(focused) "selected-spine" else "spine-${section.name}"), maxLines = 1)
+                    Glyph(section.name, if(focused) white else if(active) TvPalette.Cyan else subdued, 20.dp)
+                    if(labelsVisible) Type(when(section) { Section.Tv -> "Shows"; Section.Live -> "Live TV"; Section.Progress -> "Keep Watching"; else -> section.label }, heading.copy(fontSize = 15.sp, fontWeight = if(active) FontWeight.Bold else FontWeight.Medium, color = white), Modifier.testTag(if(focused) "selected-spine" else "spine-${section.name}"), maxLines = 1)
                 }
             }
         }
-        if(expanded) Type("Right to explore", small.copy(fontSize = 11.sp), Modifier.padding(start = 10.dp, top = 8.dp))
+        if(labelsVisible) Type("Right to explore", small.copy(fontSize = 11.sp), Modifier.padding(start = 10.dp, top = 8.dp), maxLines = 1)
     }
 }
 
@@ -113,7 +114,7 @@ private fun Spotlight(model: AppModel, entry: Entry?, focused: Boolean, height: 
         if(height > 180.dp && entry.detail.isNotBlank()) Type(entry.detail.lineSequence().lastOrNull().orEmpty(), small.copy(fontSize = 14.sp, lineHeight = 20.sp, color = Color(0xFFD0D9E8)), Modifier.padding(top = 10.dp), maxLines = 2)
         val current = model.browse.seriesCurrent(entry)
         if(current != null) Type("Continue · S${current.seasonNumber} E${current.episodeNumber} · ${model.browse.viewing(current).shortLabel}", small.copy(color = TvPalette.Cyan, fontSize = 12.sp), Modifier.padding(top = 7.dp), maxLines = 1)
-        else if(entry.action == "play") Type(model.browse.viewing(entry).badge.ifBlank { "Watch status unavailable" }, small.copy(color = TvPalette.Cyan, fontSize = 12.sp), Modifier.padding(top = 7.dp), maxLines = 1)
+        else if(entry.action == "play" && model.browse.viewing(entry).badge.isNotBlank()) Type(model.browse.viewing(entry).badge, small.copy(color = TvPalette.Cyan, fontSize = 12.sp), Modifier.padding(top = 7.dp), maxLines = 1)
         if(height > 180.dp || focused) {
             BrandedAction(if(entry.action == "show") "Browse seasons" else if(show) "View details" else "Explore collection", focused,
                 if(entry.action == "show") "tv" else if(show) "play" else "arrow",
@@ -197,7 +198,7 @@ private fun PosterCard(model: AppModel, entry: Entry, selected: Boolean, portrai
     val image = if(portrait) entry.image.ifBlank { entry.backdrop } else entry.backdrop.ifBlank { entry.image }
     Column(Modifier.width(width).focusProperties { canFocus = false }.clickable(onClick = onClick).semantics(mergeDescendants = true) { this.selected = selected }.testTag(if(selected) "selected-row" else "discovery-card")) {
         Box(Modifier.fillMaxWidth().height(height).graphicsLayer { scaleX = scale; scaleY = scale; shadowElevation = if(selected) 14.dp.toPx() else 0f; this.shape = shape; clip = false }
-            .border(if(selected) 2.dp else 0.dp, if(selected) white else Color.Transparent, shape).padding(3.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFF102036))) {
+            .border(if(selected) 2.dp else 0.dp, if(selected) TvPalette.Cyan else Color.Transparent, shape).padding(3.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFF102036))) {
             if(!more && image.isNotBlank()) Still(image, Modifier.fillMaxSize(), ContentScale.Crop)
             if(more || image.isBlank()) Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 Glyph(if(more) "arrow" else if(entry.action.contains("retry")) "retry" else "lock", TvPalette.Cyan, 29.dp)
@@ -215,7 +216,7 @@ private fun PosterCard(model: AppModel, entry: Entry, selected: Boolean, portrai
         if(!more) {
             Type(entry.title, heading.copy(fontSize = 13.sp, fontWeight = if(selected) FontWeight.Bold else FontWeight.Medium, color = if(selected) white else Color(0xFFCFD7E5)), Modifier.padding(top = 8.dp), maxLines = 1)
             if(current != null) Type("S${current.seasonNumber} E${current.episodeNumber} · ${model.browse.viewing(current).shortLabel}", small.copy(fontSize = 10.sp, color = TvPalette.Cyan), Modifier.padding(top = 3.dp), maxLines = 1)
-            else if(program) Type(if(mark.badge.isBlank()) "Status unavailable" else mark.shortLabel, small.copy(fontSize = 10.sp), Modifier.padding(top = 3.dp), maxLines = 1)
+            else if(program && mark.shortLabel.isNotBlank()) Type(mark.shortLabel, small.copy(fontSize = 10.sp), Modifier.padding(top = 3.dp), maxLines = 1)
         }
     }
 }

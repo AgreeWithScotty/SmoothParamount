@@ -1,0 +1,2 @@
+e20d9856281b4bbfadd151d923108bd66b5b158005f6fe5dae93d45a092ca13e  SmoothParamount-0.13.0-design.apk
+c97d8b8507600a2bff08a22768bc5ba5cbb9ac0df6831a5443b4f085c38d08b3  SmoothParamount-0.13.0-design-source.zip

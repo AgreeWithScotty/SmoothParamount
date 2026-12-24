@@ -1,10 +1,10 @@
-# Smooth Paramount 0.12.1
+# Smooth Paramount 0.13.0
 
-Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.12.1-watched` (versionCode 21).
+Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.13.0-design` (versionCode 22).
 
 ## Design
 
-Home uses a featured actual program with native artwork/logo and horizontal provider content/poster rows. A left navigation rail expands when focused. Its vertical menu replaces the old top tabs. Title actions are horizontal over full-width artwork. Generic catalogs keep dense responsive grids, while forms and player controls retain vertical action order. Per-row selection and horizontal scroll, page vertical scroll and parent state are retained. Watched, replay, in-progress, known unwatched and unavailable states are distinct. See [TV_DESIGN.md](TV_DESIGN.md) and the current [remote map](REMOTE_AND_EPISODES.md), which supersede the older masthead descriptions below.
+Home uses actual provider artwork, a featured program, horizontal poster rows and a collapsible left drawer. All screens share native blue/cyan focus, typography, glass surfaces and action styling. Seasons have numbered cards, episodes/history have wide progress cards, libraries use responsive poster grids, and search uses a field/action row above results. Profiles use avatar galleries; account/settings/help use icon dashboards. Long title information scrolls above persistent horizontal actions. Native account forms, confirmations and compact player panels share the same system. See [SCREEN_DESIGN.md](SCREEN_DESIGN.md), [TV_DESIGN.md](TV_DESIGN.md) and the [remote map](REMOTE_AND_EPISODES.md).
 
 ## Navigation
 
@@ -119,3 +119,7 @@ Completion controls offer the actual next available episode, Replay and Return. 
 ## Compact player and seasons — 0.12.0
 
 [PLAYER_CONTROLS.md](PLAYER_CONTROLS.md) supersedes the historic vertical player/15-second transport descriptions above. Current controls use ten-second seeks, compact icons and a slim timeline; they auto-hide while playing or paused. Provider-timed next controls use a small corner card. Sync notices stay in Settings/Diagnostics. Short show selection opens seasons first, then episodes and episode details. Branded blue actions are shared across browse, season and title screens.
+
+## Entire-application visual system — 0.13.0
+
+[SCREEN_DESIGN.md](SCREEN_DESIGN.md) supersedes the former generic grid/white utility-row descriptions. New native catalog, episode, season, search, profile, utility, authentication and confirmation surfaces share Home's visual hierarchy and blue/cyan focus. No provider/session/watched/DRM implementation is replaced by this UI change.

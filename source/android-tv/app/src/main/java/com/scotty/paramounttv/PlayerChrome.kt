@@ -119,7 +119,7 @@ private fun PlaybackIcon(kind: String, color: Color) {
 
 @Composable
 internal fun PlayerNextCard(next: Entry?, finished: Boolean, selected: Int, focused: Boolean, state: String, onAction: (Int) -> Unit, modifier: Modifier) {
-    Column(modifier.width(286.dp).background(Color(0xED07111F), RoundedCornerShape(10.dp)).border(0.8.dp, Color(0xFF3B587B), RoundedCornerShape(10.dp)).padding(14.dp).testTag("next-episode-card")) {
+    Column(modifier.width(286.dp).tvPanel().padding(14.dp).testTag("next-episode-card")) {
         NextProgram(next, if(finished) "UP NEXT" else "NEXT EPISODE")
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BrandedAction("Next episode", focused && selected == 0, "next", compact = true, onClick = { onAction(0) })
@@ -130,7 +130,7 @@ internal fun PlayerNextCard(next: Entry?, finished: Boolean, selected: Int, focu
 
 @Composable
 internal fun PlayerEndCard(next: Entry?, state: String, actions: List<String>, selected: Int, onAction: (Int) -> Unit, modifier: Modifier) {
-    Column(modifier.width(if(next != null) 350.dp else 310.dp).background(Color(0xF007111F), RoundedCornerShape(10.dp)).border(0.8.dp, Color(0xFF3B587B), RoundedCornerShape(10.dp)).padding(16.dp).testTag("playback-finished-card")) {
+    Column(modifier.width(if(next != null) 350.dp else 310.dp).tvPanel().padding(16.dp).testTag("playback-finished-card")) {
         if(next != null) NextProgram(next, "UP NEXT")
         else {
             Type("Playback finished", playerType.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold))
@@ -161,7 +161,7 @@ private fun NextProgram(next: Entry?, label: String) {
 
 @Composable
 internal fun PlayerFailure(note: String, selected: Int, onAction: (Int) -> Unit, modifier: Modifier) {
-    Column(modifier.width(400.dp).background(Color(0xF0050B14), RoundedCornerShape(12.dp)).padding(24.dp).testTag("player-error")) {
+    Column(modifier.width(400.dp).tvPanel().padding(24.dp).testTag("player-error")) {
         Type("Unable to play right now", playerType.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold))
         val message = if(note.startsWith("ERROR_OUTPUT_PROTECTION:")) note.substringAfter(":").trim()
             else "Check your connection, then try again."
@@ -180,7 +180,7 @@ internal fun PlayerTracks(labels: List<String>, selected: Int, onChoose: (Int) -
         val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == selected }
         if(item == null || item.offset < 0 || item.offset + item.size > state.layoutInfo.viewportEndOffset) state.animateScrollToItem(selected)
     }
-    Column(modifier.width(320.dp).background(Color(0xF207111F), RoundedCornerShape(12.dp)).padding(18.dp).testTag("player-track-picker")) {
+    Column(modifier.width(320.dp).tvPanel().padding(18.dp).testTag("player-track-picker")) {
         Type("Audio & subtitles", playerType.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold))
         Type("Back to close", playerType.copy(fontSize = 11.sp, color = TvPalette.Muted), Modifier.padding(top = 6.dp, bottom = 14.dp))
         if(labels.isEmpty()) Type("No alternate tracks available.", playerType.copy(fontSize = 13.sp))
@@ -201,7 +201,7 @@ internal fun PlayerBuffering() {
     val angle by transition.animateFloat(0f,360f,infiniteRepeatable(tween(900,easing=LinearEasing)),label="buffer-angle")
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(34.dp).semantics { contentDescription = "Buffering" }.testTag("player-buffering")) {
-            drawArc(TvPalette.White, angle, 260f, false, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
+            drawArc(TvPalette.Cyan, angle, 260f, false, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
         }
     }
 }
