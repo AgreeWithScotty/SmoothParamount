@@ -2,11 +2,11 @@
 
 ## Current development build
 
-Version **0.9.1-account-sync** is the native US Paramount+ app for Android TV: Kotlin/Compose screens, remote navigation, retained account sessions, provider browsing and Media3/Widevine playback. This version imports watched history and current episodes from the active Paramount+ account profile, including playback on other devices. Next-episode choice and the pre-end Next episode button use Paramount’s own nextVideo and endCreditsChapterTime data. See [account viewing and continuation](docs/ACCOUNT_VIEWING.md), the [remote map](docs/REMOTE_AND_EPISODES.md) and [Back navigation](docs/BACK_NAVIGATION.md). See the [feature map](docs/FEATURE_PARITY.md) and [service implementation](docs/SERVICE.md).
+Version **0.10.0-cinema** is the native US Paramount+ app for Android TV: Kotlin/Compose screens, remote navigation, retained account sessions, provider browsing and Media3/Widevine playback. The interface uses cinematic selected-title backdrops, a native Smooth Paramount mark, dense artwork grids, high-contrast remote focus and coordinated sign-in, profile, settings, details and player surfaces. See [the television design](docs/TV_DESIGN.md). It imports watched history and current episodes from the active Paramount+ account profile, including playback on other devices. Next-episode choice and the pre-end Next episode button use Paramount’s own nextVideo and endCreditsChapterTime data. See [account viewing and continuation](docs/ACCOUNT_VIEWING.md), the [remote map](docs/REMOTE_AND_EPISODES.md) and [Back navigation](docs/BACK_NAVIGATION.md). See the [feature map](docs/FEATURE_PARITY.md) and [service implementation](docs/SERVICE.md).
 
 - [Android TV source and verification limits](source/android-tv/README.md)
-- [Signed test APK](packages/android-tv/0.9.1/SmoothParamount-0.9.1-account-sync.apk)
-- [APK and checksums](packages/android-tv/0.9.1/)
+- [Signed test APK](packages/android-tv/0.10.0/SmoothParamount-0.10.0-cinema.apk)
+- [APK and checksums](packages/android-tv/0.10.0/)
 
 Uploads are authorized for main and existing testing only. No release branch, public release, Pages change or publication workflow dispatch is included. Only these upload rules are shared with the other Android apps.
 

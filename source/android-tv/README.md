@@ -1,8 +1,8 @@
 # Smooth Paramount — Android TV
 
-Version **0.9.1-account-sync** is the US Paramount+ client in Kotlin and Jetpack Compose for TV. It uses native Media3 playback and the ONN D-pad. No WebView, browser playback, or official-app handoff is used.
+Version **0.10.0-cinema** is the US Paramount+ client in Kotlin and Jetpack Compose for TV. It uses native Media3 playback and the ONN D-pad. No WebView, browser playback, or official-app handoff is used.
 
-Install the APK in [packages/android-tv/0.9.1](../../packages/android-tv/0.9.1/). The application ID remains `com.agreewithscotty.smoothparamount`. This build uses the original local private-preview signing key. The Cursor-built 0.4.2/0.4.3 debug certificate differs; those installations need a fresh install and sign-in. Later builds using the private-preview key can update this build in place.
+Install the APK in [packages/android-tv/0.10.0](../../packages/android-tv/0.10.0/). The application ID remains `com.agreewithscotty.smoothparamount`. This build uses the original local private-preview signing key. The Cursor-built 0.4.2/0.4.3 debug certificate differs; those installations need a fresh install and sign-in. Later builds using the private-preview key can update this build in place.
 
 Activation-code and email sign-in call Paramount+ directly. Account status must return an authenticated profile before login is accepted. The activation code is shown only on the TV; use paramountplus.com/androidtv on your own device. Passwords and activation codes are never saved. Cookies, the local per-profile saved list and viewing history use Android Keystore AES-GCM storage.
 
@@ -53,3 +53,9 @@ Next-episode resolution validates actual series/season membership, walks returne
 Native account and per-series history import hasWatched, positions, timestamps and content metadata; native Keep Watching supplies the current and next episode for the active profile. These synchronize at startup/profile restore, app resume, on series/history screens and through Refresh Paramount+ history. Imported data is retained separately from local checkpoints in the encrypted per-profile shelf. Local-history clearing preserves account imports.
 
 Next-episode selection now uses Paramount’s continuous-play nextEpisode.json response rather than inferred episode order. The supplied endCreditsChapterTime reveals Next episode and Watch credits before playback ends. There is no guessed near-end fallback or custom 15-second completion countdown; enabled Autoplay starts the returned episode when playback ends. See [the native contracts and behavior](../../docs/ACCOUNT_VIEWING.md).
+
+## Television design — 0.10.0
+
+Selected artwork now fills the upper browse backdrop with directional gradients for legibility. A native mountain/wordmark heads the navigation. Categories use full-bleed artwork with overlaid labels; programs retain title captions, saved marks and real viewing progress. The grid uses four to six columns with at least three visible rows in the standard layout. The focus treatment combines a light outline, a small scale/elevation change and a contrasting caption. Sign-in, activation, profile/PIN forms, settings, details and player controls share the same navy, blue and white surfaces. Details use a wide backdrop and a separate action panel. The original individualized launcher artwork is retained.
+
+See [TV_DESIGN.md](../../docs/TV_DESIGN.md). UI changes do not establish account-sync or protected-playback success.

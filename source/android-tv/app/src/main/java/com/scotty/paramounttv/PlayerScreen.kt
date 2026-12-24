@@ -2,6 +2,9 @@ package com.scotty.paramounttv
 
 import android.view.ViewGroup
 import androidx.annotation.OptIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
@@ -68,8 +71,8 @@ import kotlinx.coroutines.delay
 import com.scotty.paramounttv.catalog.ParamountClient
 import com.scotty.paramounttv.catalog.Plan
 
-private val paper = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 20.sp, color = Color(0xFFF3EEE4))
-private val amber = Color(0xFF5C9CFF)
+private val paper = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 20.sp, color = TvPalette.White)
+private val amber = TvPalette.Blue
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -254,8 +257,8 @@ fun PlayerScreen(model: AppModel) {
                 onRelease = { view -> view.player = null },
             )
         }
-        if (controls || note.isNotEmpty() || paused || model.browse.progressNotice.isNotEmpty()) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(32.dp).heightIn(max = 440.dp).background(Color(0xDE000000)).verticalScroll(rememberScrollState()).padding(16.dp)) {
-            Type(if (plan.episodeNumber > 0) "S${plan.seasonNumber} E${plan.episodeNumber} · ${plan.title}" else plan.title, paper.copy(fontFamily = FontFamily.Serif, fontSize = 26.sp), maxLines = 2)
+        if (controls || note.isNotEmpty() || paused || model.browse.progressNotice.isNotEmpty()) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(32.dp).heightIn(max = 440.dp).background(Brush.verticalGradient(listOf(Color(0xC20A1525), Color(0xF2050912))), RoundedCornerShape(16.dp)).border(1.dp, Color(0xFF2A3B54), RoundedCornerShape(16.dp)).verticalScroll(rememberScrollState()).padding(16.dp)) {
+            Type(if (plan.episodeNumber > 0) "S${plan.seasonNumber} E${plan.episodeNumber} · ${plan.title}" else plan.title, paper.copy(fontWeight = FontWeight.Bold, fontSize = 26.sp), maxLines = 2)
             if (note.isNotEmpty()) Type(note, paper, Modifier.padding(top = 8.dp).testTag("player-note"))
             if (paused) Type("Paused", paper.copy(color = amber), Modifier.padding(top = 8.dp).testTag("player-paused"))
             if ((finished || earlyPrompt) && model.nextEpisode != null) Type("Up next: ${model.nextEpisode!!.title}", paper.copy(fontSize = 20.sp), Modifier.padding(top = 8.dp))
@@ -286,10 +289,10 @@ fun PlayerScreen(model: AppModel) {
 private fun PlayerChoice(label: String, selected: Boolean, tag: String) {
     val reveal = remember { BringIntoViewRequester() }
     LaunchedEffect(selected) { if (selected) reveal.bringIntoView() }
-    Type(label, paper.copy(color = if (selected) amber else Color(0xFFF3EEE4)),
+    Type(label, paper.copy(color = if (selected) TvPalette.Ink else TvPalette.White, fontSize = 18.sp, fontWeight = if(selected) FontWeight.Bold else FontWeight.Medium),
         Modifier.bringIntoViewRequester(reveal).fillMaxWidth().padding(top = 5.dp)
-            .background(if (selected) Color(0xFF12233D) else Color.Transparent)
-            .border(if (selected) 1.dp else 0.dp, amber).padding(8.dp).testTag(tag))
+            .background(if(selected) TvPalette.White else Color(0x991C2D45), RoundedCornerShape(8.dp))
+            .border(if(selected) 1.5.dp else 1.dp, if(selected) amber else Color(0xFF2A3B54), RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 10.dp).testTag(tag))
 }
 
 private data class TrackChoice(val label: String, val group: Tracks.Group?, val index: Int)

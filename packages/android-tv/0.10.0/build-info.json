@@ -1,0 +1,25 @@
+{
+  "date": "2026-12-23",
+  "version": "0.10.0-cinema",
+  "version_code": 17,
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "build_task": ":app:assembleRelease",
+  "signing_certificate_sha256": "a3e97e6e82c6bd02001e76c7870621deae54618f5a504cb5ee44e085ee969bf8",
+  "checksums": {
+    "SmoothParamount-0.10.0-cinema.apk": "4c26aeefc4e1628d306f565ce70de78f964381d5ff40e1a24f23f1c809f4cffc",
+    "SmoothParamount-0.10.0-cinema-source.zip": "9a73c07429474b4353ae8f053400673a9f9f5f27075403c3f96877ebb84d2dda"
+  },
+  "upload_branches": [
+    "main",
+    "testing"
+  ],
+  "changes": [
+    "cinematic selected-title backdrops with directional gradients",
+    "native Smooth Paramount mountain and wordmark",
+    "dense four-to-six column grid and full-bleed category cards",
+    "light focus outlines with animated lift and contrasting captions",
+    "coordinated details, activation, sign-in, profile, preferences and player surfaces",
+    "redacted UI design and grid-layout diagnostics"
+  ],
+  "verification_scope": "Signed native release compiled. Public, account-free screens visually inspected in the Android TV emulator. This UI change does not verify provider account history completeness or protected playback."
+}

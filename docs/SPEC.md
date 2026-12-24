@@ -1,10 +1,10 @@
-# Smooth Paramount 0.9.1
+# Smooth Paramount 0.10.0
 
-Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.9.1-account-sync` (versionCode 16).
+Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.10.0-cinema` (versionCode 17).
 
 ## Design
 
-The native browse screen uses a compact responsive grid: five columns and three complete rows on the ONN standard layout, adjusting to four-to-six columns with available width. A compact masthead and selected-title strip leave most space for titles. Provider artwork is fitted, captions stay visible and a blue outline identifies focus. Saved marks and viewing progress appear on each card. The selected-title strip retains provider logos, text fallback and optional audible previews. Settings and forms use compact single-column rows. Launcher banner, legacy icon and adaptive icon use individualized Smooth Paramount+ serif artwork, a blue mountain/star arc and blue plus.
+The native browse screen uses a cinematic selected-art backdrop with dark directional gradients and a native Smooth Paramount mountain/wordmark. Four-to-six columns and three-to-five visible rows keep the catalog dense. Categories carry labels over full-bleed images; programs show separate captions, saved badges and authoritative viewing progress. A light focus border, restrained scale/elevation and contrasting captions identify the selected card. Details pair wide artwork and readable information with a separate action panel. Account forms, activation, profiles, settings and player controls use coordinated navy surfaces and white focused actions. The original individualized launcher banner and icon remain. See [TV_DESIGN.md](TV_DESIGN.md).
 
 ## Navigation
 
