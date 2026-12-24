@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-23",
+  "version": "0.11.0-discovery",
+  "version_code": 18,
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "build_task": ":app:assembleRelease",
+  "signing_certificate_sha256": "a3e97e6e82c6bd02001e76c7870621deae54618f5a504cb5ee44e085ee969bf8",
+  "checksums": {
+    "SmoothParamount-0.11.0-discovery.apk": "42118df2d3c3856d791c0e714cf6a2951bc066a8a46838199acfdf1d9d344e8e",
+    "SmoothParamount-0.11.0-discovery-source.zip": "133bf611bf3ece17b4aa8b7ff63d5c43342e821bb12183fe014d53d9e41a2f9f"
+  },
+  "upload_branches": [
+    "main",
+    "testing"
+  ],
+  "changes": [
+    "Home actual provider program/poster rows with a featured title",
+    "collapsed left navigation rail and spatial D-pad navigation",
+    "per-rail horizontal viewport and selection restoration",
+    "wide title details with horizontal actions",
+    "separate watched history and current-playback completion flags",
+    "independent history-flag and playback-position timestamps",
+    "known unwatched, completed, replay, in-progress and unavailable labels",
+    "legacy inferred-state migration and aggregate redacted diagnostics"
+  ],
+  "verification_scope": "Native signed release compiled. Public Home screens rendered on an account-free Android TV emulator. Compilation/install/visual inspection does not prove account history completeness or protected playback, and cannot reconstruct Kodi-only history."
+}

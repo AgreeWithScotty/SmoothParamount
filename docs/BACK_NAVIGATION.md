@@ -1,15 +1,15 @@
-# Back navigation — Smooth Paramount 0.7.1
+# Back navigation — Smooth Paramount 0.11.0
 
 Reviewed December 18, 2026. This is the implementation map for the native Android TV app.
 
-Android's [TV navigation guide](https://developer.android.com/training/tv/get-started/navigation) and [TV navigation design guide](https://developer.android.com/design/ui/tv/guides/foundations/navigation-on-tv) require a predictable previous destination, a fixed start destination and an eventual path to the launcher. Top navigation can take focus when leaving root content. An exit confirmation or navigation loop must not block departure. These rules replace this app's earlier double-Back exit gate.
+Android's [TV navigation guide](https://developer.android.com/training/tv/get-started/navigation) and [TV navigation design guide](https://developer.android.com/design/ui/tv/guides/foundations/navigation-on-tv) require a predictable previous destination, a fixed start destination and an eventual path to the launcher. The left navigation drawer takes focus when leaving root content. An exit confirmation or navigation loop must not block departure. These rules replace this app's earlier double-Back exit gate.
 
 Paramount's [Android TV help](https://cbsi.my.salesforce-sites.com/CBSi/articles/en_US/Knowledge/PI-How-can-I-stream-Paramount-on-my-Android-TV?categories=&cfs=&data=&popup=false&referer=&template=template_cbssportsfaq) documents sign-in returning to Home and access to audio/caption controls. It does not give a complete screen-by-screen Back contract. The table below describes our implementation using Android's rules; it is not presented as a verbatim Paramount specification. Platform-specific Vizio and PlayStation instructions do not define behavior on the ONN.
 
 | Current screen/state | One Back press |
 |---|---|
 | On-screen keyboard | Hide the keyboard; keep the current field, screen and unsent input. A later Back leaves that screen. |
-| Home category's programs, collection/hub, genre or related-title page | Pop one destination and restore the exact parent list, selected item, loaded pages and viewport. This also applies when the top menu has focus. |
+| Home category's programs, collection/hub, genre or related-title page | Pop one destination and restore the exact parent list, selected item, loaded pages and viewport. This also applies when the navigation drawer has focus. |
 | Series details/seasons | Return to the originating category, search, My List or history page. |
 | Season episodes | Return to the series/season list that opened it. |
 | Movie/episode action panel, resume/restart choices | Close the panel and retain the selected program. |
@@ -19,7 +19,7 @@ Paramount's [Android TV help](https://cbsi.my.salesforce-sites.com/CBSi/articles
 | Provider credits Next episode prompt | Dismiss the prompt and keep credits playing. Another Back leaves playback. |
 | Live channel guide or live event/program page | Return one destination to its originating channel/category list. In-app live playback returns through its calling title screen. |
 | Search results | Return to the search entry page with its typed query and selection. Submitting a replacement search replaces the results destination rather than accumulating duplicate results screens. |
-| Root content in Home, TV, Movies, Collections, Live, Sports, My List, In Progress, Search, Settings or Account | Focus the top menu and scroll to the start of that root page. |
+| Root content in Home, TV, Movies, Collections, Live, Sports, My List, In Progress, Search, Settings or Account | Focus the navigation drawer and scroll to the start of that root page. |
 | Top menu in a non-Home root section | Return to Home's root menu. |
 | Home root menu | Finish the activity and return to Android TV/Google TV. No confirmation and no second timed press. |
 | Welcome opened from the launcher | Finish the activity. |
@@ -40,3 +40,5 @@ The app currently declares only launcher entry points, not Google TV Live-tab de
 Each destination has a unique identity and retains its loaded rows, cursor, selected index, status, query and scroll position in memory. Leaving cancels its browse work. Results and failures are applied only to the current destination and request generation, so an old request cannot replace the restored parent. Profile changes/sign-out clear personalized navigation snapshots. Successful account/profile submissions can intentionally reset navigation to the updated account/Home screen.
 
 The production change was assembled as the signed 0.7.1 APK. The existing exit assertions were updated to the new contract; no test suite or new provider playback verification was run for this update.
+
+Home in 0.11.0 contains actual program rows and a featured action. Back from a title closes its details first; Back from See all restores that provider row and its selected card/viewport. At the Home root, Back opens the navigation drawer and the next Back exits. Nested destinations still pop their actual parent even when the drawer has focus.

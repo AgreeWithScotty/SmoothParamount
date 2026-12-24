@@ -145,7 +145,7 @@ fun TvApp(browse: Browse) {
         onDispose { lifecycle.removeObserver(observer) }
     }
     ReportActions(model)
-    LaunchedEffect(Unit) { browse.playbackEvent("ui_design", "cinema_v1"); model.start() }
+    LaunchedEffect(Unit) { browse.playbackEvent("ui_design", "discovery_v2"); model.start() }
     LaunchedEffect(browse.accountViewingRevision) { model.accountViewingChanged() }
     DisposableEffect(model) { onDispose { browse.cancelAuthentication() } }
     val rootFocus = remember { FocusRequester() }
@@ -393,47 +393,36 @@ private fun PinScreen(model: AppModel) {
 
 @Composable
 private fun Magazine(model: AppModel) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val compact = maxHeight < 600.dp
-        val utility = linearKind(model.pageKind)
-        val selected = model.selected()
-        Atmosphere(Modifier.fillMaxSize())
-        if(!utility && selected != null) {
-            val image = selected.backdrop.ifBlank { selected.image }
-            if(image.isNotBlank()) Crossfade(image, animationSpec = tween(320), label = "backdrop", modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.72f).height(if(compact) 305.dp else 425.dp).padding(top = 46.dp)) { url ->
-                Still(url, Modifier.fillMaxSize(), if(selected.backdrop.isNotBlank()) ContentScale.Crop else ContentScale.Fit)
+    LaunchedEffect(model.pageId, model.rows, model.browse.signedIn) { model.prepareDiscovery() }
+    Box(Modifier.fillMaxSize().background(Ink)) {
+        if(model.discovery && model.discoveryRails.isNotEmpty()) key(model.pageId) { DiscoveryContent(model) }
+        else {
+            val utility = linearKind(model.pageKind)
+            val entry = model.selected()
+            val image = entry?.backdrop.orEmpty().ifBlank { entry?.image.orEmpty() }
+            if(!utility && image.isNotBlank()) {
+                Still(image, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.78f).height(330.dp), if(entry?.backdrop?.isNotBlank() == true) ContentScale.Crop else ContentScale.Fit)
+                Box(Modifier.fillMaxWidth().height(350.dp).background(Brush.horizontalGradient(0f to Ink, 0.38f to Ink.copy(alpha = 0.95f), 1f to Ink.copy(alpha = 0.35f))))
+                Box(Modifier.fillMaxWidth().height(350.dp).background(Brush.verticalGradient(0f to Color.Transparent, 0.8f to Ink)))
             }
-            Box(Modifier.fillMaxWidth().height(if(compact) 330.dp else 450.dp).background(Brush.horizontalGradient(0f to Ink, 0.38f to Ink.copy(alpha = 0.94f), 0.67f to Ink.copy(alpha = 0.20f), 1f to Ink.copy(alpha = 0.05f))))
-            Box(Modifier.fillMaxWidth().height(if(compact) 330.dp else 450.dp).background(Brush.verticalGradient(0f to Ink, 0.15f to Ink.copy(alpha = 0.94f), 0.40f to Color.Transparent, 0.96f to Ink)))
-        }
-        Column(Modifier.fillMaxSize().padding(horizontal = 32.dp).padding(top = 12.dp, bottom = 12.dp)) {
-            Masthead(model)
-            Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Box(Modifier.width(3.dp).height(13.dp).background(Accent, RoundedCornerShape(2.dp)))
-                    Type(model.pageTitle, mast.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), Modifier.testTag("page-title"), maxLines = 1)
+            Column(Modifier.fillMaxSize().padding(start = 94.dp, end = 30.dp, top = 23.dp, bottom = 14.dp)) {
+                Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Type(model.pageTitle, mast.copy(fontSize = 30.sp, letterSpacing = (-0.8).sp), Modifier.weight(1f).testTag("page-title"), maxLines = 1)
+                    if(!utility && model.rows.isNotEmpty()) Type("${model.listIndex + 1} / ${model.rows.size}", meta.copy(fontSize = 12.sp, color = Muted))
                 }
-                if(model.rows.isNotEmpty() && !utility) Type("${model.listIndex + 1} / ${model.rows.size}", meta.copy(fontSize = 12.sp, color = Muted), maxLines = 1)
-            }
-            if(!utility && selected != null) Hero(model, if(compact) 104.dp else 150.dp)
-            val notice = if(model.pageKind == "mine" && model.browse.libraryNotice.isNotBlank()) model.browse.libraryNotice
-                else if(model.pageKind in setOf("progress", "history") && model.browse.accountViewingNotice.isNotBlank()) model.browse.accountViewingNotice
-                else model.status.takeUnless { it.matches(Regex("[0-9]+ titles")) }.orEmpty()
-            if(notice.isNotBlank()) Type(notice, meta.copy(fontSize = 12.sp, color = Muted), Modifier.padding(bottom = 5.dp).testTag("page-status"), maxLines = 1)
-            if(utility) {
-                Row(Modifier.weight(1f).fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                val notice = if(model.pageKind == "mine") model.browse.libraryNotice else if(model.pageKind in setOf("progress", "history")) model.browse.accountViewingNotice else model.status.takeUnless { it.matches(Regex("[0-9]+ titles")) }.orEmpty()
+                if(notice.isNotBlank()) Type(notice, meta.copy(fontSize = 12.sp, color = Muted), Modifier.padding(bottom = 6.dp).testTag("page-status"), maxLines = 2)
+                if(utility) Row(Modifier.weight(1f).padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
                     UtilityIntroduction(model, Modifier.weight(0.8f))
                     key(model.pageId) { Spread(model, Modifier.weight(2f)) }
+                } else {
+                    if(entry != null && entry.action !in setOf("none", "retry", "sign-in")) Hero(model, 75.dp)
+                    key(model.pageId) { Spread(model, Modifier.weight(1f)) }
                 }
-            } else key(model.pageId) { Spread(model, Modifier.weight(1f)) }
-            Row(Modifier.fillMaxWidth().height(22.dp).padding(top = 5.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Type(if(model.pane == Pane.Spine) "Choose a section  ·  ↓ Browse" else if(model.selected()?.action in setOf("play", "show")) "OK  Open  ·  Hold OK  Actions" else "OK  Open", meta.copy(fontSize = 11.sp, color = Muted))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Glyph("back", Muted, 12.dp)
-                    Type("Back", meta.copy(fontSize = 11.sp, color = Muted))
-                }
+                Type("← Menu    ·    OK Open    ·    Back Return", meta.copy(fontSize = 11.sp, color = Muted), Modifier.padding(top = 8.dp))
             }
         }
+        NavigationRail(model)
         if(model.pane == Pane.Inspector) Details(model)
     }
 }
@@ -458,70 +447,47 @@ private fun UtilityIntroduction(model: AppModel, modifier: Modifier) {
 @Composable
 private fun Details(model: AppModel) {
     val entry = model.selected() ?: return
-    Box(Modifier.fillMaxSize().background(Ink).testTag("screen-details")) {
+    val mark = model.browse.viewing(entry)
+    val current = model.browse.seriesCurrent(entry)
+    val actions = model.actionsFor(entry)
+    val actionScroll = rememberLazyListState()
+    LaunchedEffect(model.inspector, actions) {
+        val item = actionScroll.layoutInfo.visibleItemsInfo.firstOrNull { it.index == model.inspector }
+        if(item == null || item.offset < 0 || item.offset + item.size > actionScroll.layoutInfo.viewportEndOffset) actionScroll.animateScrollToItem(model.inspector)
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Ink).testTag("screen-details")) {
         val image = entry.backdrop.ifBlank { entry.image }
-        if(image.isNotEmpty()) Still(image, Modifier.align(Alignment.CenterEnd).fillMaxWidth(0.78f).fillMaxHeight(), if(entry.backdrop.isNotBlank()) ContentScale.Crop else ContentScale.Fit)
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Ink, 0.35f to Ink.copy(alpha = 0.97f), 0.60f to Ink.copy(alpha = 0.58f), 1f to Ink.copy(alpha = 0.05f))))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Ink.copy(alpha = 0.2f), 0.4f to Color.Transparent, 1f to Ink)))
-        Row(Modifier.fillMaxSize().padding(36.dp, 24.dp), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
-            Column(Modifier.weight(1.12f).verticalScroll(rememberScrollState())) {
-                BrandMark()
-                Row(Modifier.padding(top = 28.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    LabelPill(if(entry.extra == "live") "LIVE" else if(entry.episodeNumber > 0) "S${entry.seasonNumber} · E${entry.episodeNumber}" else if(entry.action == "show") "SERIES" else "ON DEMAND")
-                    val mark = model.browse.viewing(entry)
-                    if(mark.completed) LabelPill("WATCHED", TvPalette.Watched)
-                }
-                if(entry.logo.isNotEmpty()) Still(entry.logo, Modifier.fillMaxWidth(0.8f).height(82.dp).padding(top = 14.dp), ContentScale.Fit)
-                else Type(entry.title, mast.copy(fontSize = 35.sp, lineHeight = 39.sp), Modifier.padding(top = 18.dp), maxLines = 3)
-                Type(entry.detail, meta.copy(fontSize = 15.sp, color = Color(0xFFCFD8E7), lineHeight = 23.sp), Modifier.padding(top = 16.dp), maxLines = 7)
-                val mark = model.browse.viewing(entry)
-                if(mark.label.isNotBlank()) Type(mark.label, meta.copy(fontSize = 13.sp, color = if(mark.completed) TvPalette.Watched else TvPalette.Cyan), Modifier.padding(top = 16.dp))
-                model.browse.seriesCurrent(entry)?.let { current ->
-                    Type("${if(model.browse.viewing(current).completed) "Last watched" else "Continue"} · ${episodeLabel(current)}", meta.copy(fontSize = 14.sp, color = TvPalette.Cyan), Modifier.padding(top = 12.dp))
-                    Type(model.browse.viewing(current).label, meta.copy(fontSize = 12.sp, color = Muted), Modifier.padding(top = 4.dp))
-                }
+        if(image.isNotBlank()) Still(image, Modifier.align(Alignment.CenterEnd).fillMaxWidth(0.88f).fillMaxHeight(), if(entry.backdrop.isNotBlank()) ContentScale.Crop else ContentScale.Fit)
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Ink, 0.28f to Ink.copy(alpha = 0.94f), 0.55f to Ink.copy(alpha = 0.53f), 1f to Ink.copy(alpha = 0.05f))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Ink.copy(alpha = 0.25f), 0.4f to Color.Transparent, 1f to Ink)))
+        BrandMark(Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 25.dp))
+        Row(Modifier.align(Alignment.TopEnd).padding(32.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) { Glyph("back", Muted, 15.dp); Type("Back", meta.copy(fontSize = 12.sp, color = Muted)) }
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 82.dp, end = 42.dp, bottom = 32.dp).heightIn(max = maxHeight - 112.dp).verticalScroll(rememberScrollState())) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                LabelPill(if(entry.extra == "live") "LIVE" else if(entry.episodeNumber > 0) "S${entry.seasonNumber} · EPISODE ${entry.episodeNumber}" else if(entry.action == "show") "SERIES" else "ON DEMAND")
+                if(entry.action == "play" && entry.extra != "live") LabelPill(mark.badge.ifBlank { "Status unavailable" }, if(mark.completed) TvPalette.Watched else Muted)
             }
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Bottom) {
-                Column(Modifier.weight(1f, fill = false).widthIn(max = 330.dp).fillMaxWidth().background(Color(0xDE0A1422), RoundedCornerShape(16.dp)).border(1.dp, Color(0xFF31415B), RoundedCornerShape(16.dp)).verticalScroll(rememberScrollState()).padding(18.dp)) {
-                    Type("Start watching", tileType.copy(fontSize = 18.sp), Modifier.padding(bottom = 10.dp))
-                    model.actionsFor(entry).forEachIndexed { index, action ->
-                        val selected = model.inspector == index
-                        RemoteChoice(action, selected, Modifier.focusProperties { canFocus = false }.clickable { model.chooseInspector(index) }.testTag(if(selected) "selected-row" else "detail-$index"))
+            if(entry.logo.isNotBlank()) Still(entry.logo, Modifier.width(345.dp).height(94.dp).padding(top = 14.dp), ContentScale.Fit)
+            else Type(entry.title, mast.copy(fontSize = 42.sp, lineHeight = 46.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp), Modifier.fillMaxWidth(0.74f).padding(top = 16.dp), maxLines = 2)
+            Type(entry.detail, meta.copy(fontSize = 15.sp, color = Color(0xFFCAD5E5), lineHeight = 23.sp), Modifier.fillMaxWidth(0.67f).padding(top = 15.dp), maxLines = 4)
+            if(current != null) {
+                Type("${if(model.browse.viewing(current).completed) "Last watched" else "Continue"} · ${episodeLabel(current)}", meta.copy(fontSize = 14.sp, color = TvPalette.Cyan), Modifier.padding(top = 14.dp), maxLines = 1)
+                Type(model.browse.viewing(current).label, meta.copy(fontSize = 12.sp, color = Muted), Modifier.padding(top = 5.dp))
+            } else if(mark.label.isNotBlank()) Type(mark.label, meta.copy(fontSize = 13.sp, color = TvPalette.Cyan), Modifier.padding(top = 12.dp))
+            LazyRow(state = actionScroll, modifier = Modifier.fillMaxWidth().padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 12.dp)) {
+                items(actions.size) { index ->
+                    val action = actions[index]
+                    val selected = model.inspector == index
+                    val label = if(action == "Open" && entry.action == "show") "Browse episodes" else action
+                    Row(Modifier.height(48.dp).background(if(selected) Paper else Color(0xBD1A2A40), RoundedCornerShape(6.dp)).border(1.dp, if(selected) TvPalette.Cyan else Color(0xFF586C87), RoundedCornerShape(6.dp))
+                        .focusProperties { canFocus = false }.clickable { model.chooseInspector(index) }.padding(horizontal = 18.dp).testTag(if(selected) "selected-row" else "detail-$index").semantics { this.selected = selected },
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Glyph(if(action.contains("My List")) "save" else if(action == "Cancel") "back" else "play", if(selected) Ink else Paper, 17.dp)
+                        Type(label, tileType.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if(selected) Ink else Paper))
                     }
-                    if(model.status.isNotEmpty()) Type(model.status, meta.copy(fontSize = 12.sp, color = Muted), Modifier.padding(top = 10.dp))
-                }
-                Type("Back to return", meta.copy(fontSize = 12.sp, color = Muted), Modifier.padding(top = 12.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun Masthead(model: AppModel) {
-    val state = rememberLazyListState()
-    LaunchedEffect(model.spine) {
-        val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == model.spine }
-        if(item == null || item.offset < state.layoutInfo.viewportStartOffset || item.offset + item.size > state.layoutInfo.viewportEndOffset)
-            state.animateScrollToItem(model.spine)
-    }
-    Row(Modifier.fillMaxWidth().height(53.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        BrandMark(Modifier.width(170.dp))
-        LazyRow(state = state, modifier = Modifier.weight(1f).height(45.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            items(Section.entries.size) { index ->
-                val section = Section.entries[index]
-                val selected = model.spine == index
-                val focused = selected && model.pane == Pane.Spine
-                val utility = section in setOf(Section.Search, Section.Settings, Section.Account)
-                val shape = RoundedCornerShape(8.dp)
-                val color = if(focused) Ink else if(selected) Paper else Muted
-                Row(Modifier.height(35.dp).background(if(focused) Paper else if(selected) Color(0xE51A2B45) else Color.Transparent, shape)
-                    .border(if(focused) 1.5.dp else 0.dp, if(focused) Accent else Color.Transparent, shape).focusProperties { canFocus = false }.clickable { model.chooseSection(index) }
-                    .padding(horizontal = if(utility) 11.dp else 12.dp).semantics { this.selected = selected },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    if(utility) Glyph(section.name, color, 17.dp)
-                    Type(when(section) { Section.Tv -> "Shows"; Section.Progress -> "Watching"; Section.Live -> "Live TV"; else -> section.label }, navType.copy(fontSize = 14.sp, fontWeight = if(selected) FontWeight.Bold else FontWeight.Medium, color = color), Modifier.testTag(if(focused) "selected-spine" else "spine-${section.name}"))
                 }
             }
+            if(model.status.isNotBlank()) Type(model.status, meta.copy(fontSize = 12.sp, color = Muted), Modifier.padding(top = 12.dp))
         }
     }
 }
@@ -689,11 +655,11 @@ private fun CatalogCard(model: AppModel, index: Int, height: Dp) {
                 val badge = when {
                     entry.extra == "live" -> "LIVE"
                     current != null -> "S${current.seasonNumber} E${current.episodeNumber}"
-                    playable && (progress.completed || progress.watchedBefore) -> "✓ Watched"
+                    playable -> progress.badge.ifBlank { "Status unavailable" }
                     entry.episodeNumber > 0 -> "S${entry.seasonNumber} E${entry.episodeNumber}"
                     else -> ""
                 }
-                if(badge.isNotBlank()) Type(badge, meta.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = if(progress.completed || progress.watchedBefore) TvPalette.Watched else Paper), Modifier.align(Alignment.TopStart).padding(5.dp).background(Color(0xE6081424), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 3.dp), maxLines = 1)
+                if(badge.isNotBlank()) Type(badge, meta.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = if(progress.completed) TvPalette.Watched else Paper), Modifier.align(Alignment.TopStart).padding(5.dp).background(Color(0xE6081424), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 3.dp), maxLines = 1)
                 if(progress.known && progress.durationMs > 0 && progress.fraction > 0f) {
                     Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0xBB1B2B40)))
                     Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress.fraction).height(3.dp).background(if(progress.completed) TvPalette.Watched else Accent))
@@ -739,11 +705,11 @@ private fun RemoteChoice(label: String, focused: Boolean, modifier: Modifier = M
     }
 }
 
-private fun episodeLabel(entry: com.scotty.paramounttv.catalog.Entry): String =
+internal fun episodeLabel(entry: com.scotty.paramounttv.catalog.Entry): String =
     if (entry.episodeNumber > 0) "S${entry.seasonNumber} E${entry.episodeNumber} · ${entry.title}" else entry.title
 
 @Composable
-private fun Still(url: String, modifier: Modifier, scale: ContentScale) {
+internal fun Still(url: String, modifier: Modifier, scale: ContentScale) {
     var bitmap by remember(url) { mutableStateOf(stills.get(url)) }
     LaunchedEffect(url) {
         if (bitmap == null && url.startsWith("https://")) {
@@ -758,7 +724,7 @@ private fun Still(url: String, modifier: Modifier, scale: ContentScale) {
     if (image != null) Image(bitmap = image, contentDescription = "", modifier = modifier, contentScale = scale)
 }
 
-private suspend fun prefetch(rows: List<Entry>) {
+internal suspend fun prefetch(rows: List<Entry>) {
     val urls = rows.map { it.backdrop.ifBlank { it.image } }.filter { it.startsWith("https://") }.distinct()
     withContext(Dispatchers.IO) {
         for (batch in urls.chunked(4)) kotlinx.coroutines.coroutineScope {

@@ -40,19 +40,7 @@ internal object TvPalette {
 @Composable
 internal fun BrandMark(modifier: Modifier = Modifier, large: Boolean = false) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (large) 12.dp else 7.dp)) {
-        Canvas(Modifier.size(if (large) 58.dp else 32.dp)) {
-            val s = size.width / 40f
-            val mountain = Path().apply {
-                moveTo(2*s, 32*s); lineTo(13*s, 23*s); lineTo(16*s, 24*s)
-                lineTo(24*s, 12*s); lineTo(38*s, 32*s); lineTo(25*s, 22*s)
-                lineTo(24*s, 16*s); lineTo(19*s, 27*s); lineTo(16*s, 26*s); close()
-            }
-            drawPath(mountain, Brush.linearGradient(listOf(TvPalette.White, TvPalette.Blue)))
-            for (i in 0..8) {
-                val angle = Math.toRadians(195.0 + i * 18.75)
-                drawCircle(TvPalette.Cyan, 0.95f*s, Offset((20 + 18*kotlin.math.cos(angle)).toFloat()*s, (23 + 18*kotlin.math.sin(angle)).toFloat()*s))
-            }
-        }
+        MountainSymbol(if(large) 58.dp else 32.dp)
         Column {
             Type("Smooth", TextStyle(fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontSize = if (large) 22.sp else 13.sp, color = TvPalette.White))
             BasicText(
@@ -106,4 +94,21 @@ internal fun Glyph(name: String, color: Color = TvPalette.White, size: Dp = 20.d
             else -> { line(5f,12f,19f,12f); line(12f,5f,12f,19f) }
         }
     }
+}
+
+@Composable
+internal fun MountainSymbol(size: Dp = 32.dp) {
+    Canvas(Modifier.size(size)) {
+            val s = this.size.width / 40f
+            val mountain = Path().apply {
+                moveTo(2*s, 32*s); lineTo(13*s, 23*s); lineTo(16*s, 24*s)
+                lineTo(24*s, 12*s); lineTo(38*s, 32*s); lineTo(25*s, 22*s)
+                lineTo(24*s, 16*s); lineTo(19*s, 27*s); lineTo(16*s, 26*s); close()
+            }
+            drawPath(mountain, Brush.linearGradient(listOf(TvPalette.White, TvPalette.Blue)))
+            for (i in 0..8) {
+                val angle = Math.toRadians(195.0 + i * 18.75)
+                drawCircle(TvPalette.Cyan, 0.95f*s, Offset((20 + 18*kotlin.math.cos(angle)).toFloat()*s, (23 + 18*kotlin.math.sin(angle)).toFloat()*s))
+            }
+        }
 }

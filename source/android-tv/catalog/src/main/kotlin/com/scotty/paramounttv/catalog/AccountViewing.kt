@@ -16,7 +16,7 @@ fun ParamountClient.accountHistory(showId: String = ""): List<AccountViewingReco
             ?: throw ApiException("account_history", "HISTORY_CONTENT_NOT_RECOGNIZED", 0)
         if (entry.ref != id) throw ApiException("account_history", "HISTORY_CONTENT_MISMATCH", 0)
         result += AccountViewingRecord(entry.copy(seriesId = entry.seriesId.ifBlank { showId }), seconds(row, "medTime"),
-            if (row.has("hasWatched") && !row.isNull("hasWatched")) row.optBoolean("hasWatched") else null, accountTimestamp(row.optLong("timestamp")))
+            watchFlag(row, "hasWatched"), accountTimestamp(row.optLong("timestamp")))
     }
     playbackEvent("account_history_import", "records=${result.size} watched=${result.count { it.watched == true }} with_series=${result.count { it.entry.seriesId.isNotBlank() }} with_time=${result.count { it.timestampMs > 0 }}")
     return result
@@ -35,10 +35,10 @@ fun ParamountClient.accountContinueWatching(): List<AccountContinueWatching> {
         val next = suppliedNext?.copy(seriesId = series)
         if (next != null && next.ref == current.ref) throw ApiException("account_continue", "NEXT_EPISODE_REPEATS_CURRENT", 0)
         result += AccountContinueWatching(AccountViewingRecord(current.copy(seriesId = series), seconds(row, "medTime"),
-            if (row.has("hasFinishedCurrentEpisode")) row.optBoolean("hasFinishedCurrentEpisode") else null,
-            accountTimestamp(row.optLong("timestamp"))), next)
+            null, accountTimestamp(row.optLong("timestamp"))), next,
+            watchFlag(row, "hasFinishedCurrentEpisode"))
     }
-    playbackEvent("account_continue_import", "records=${result.size} finished=${result.count { it.current.watched == true }} supplied_next=${result.count { it.next != null }} with_time=${result.count { it.current.timestampMs > 0 }}")
+    playbackEvent("account_continue_import", "records=${result.size} finished=${result.count { it.finished == true }} supplied_next=${result.count { it.next != null }} with_time=${result.count { it.current.timestampMs > 0 }}")
     return result
 }
 
@@ -93,4 +93,14 @@ private fun accountTimestamp(value: Long): Long = when {
     value <= 0 -> 0
     value < 100_000_000_000L -> value * 1000
     else -> value
+}
+
+private fun watchFlag(row: JSONObject, key: String): Boolean? {
+    if(!row.has(key) || row.isNull(key)) return null
+    return when(val value = row.opt(key)) {
+        is Boolean -> value
+        "true", "TRUE", "1", 1 -> true
+        "false", "FALSE", "0", 0 -> false
+        else -> throw ApiException("account_history", "INVALID_WATCH_FLAG", 0)
+    }
 }

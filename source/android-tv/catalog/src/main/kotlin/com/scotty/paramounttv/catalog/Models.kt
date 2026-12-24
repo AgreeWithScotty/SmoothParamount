@@ -21,29 +21,29 @@ data class Entry(
 )
 
 data class AccountViewingRecord(val entry: Entry, val positionMs: Long?, val watched: Boolean?, val timestampMs: Long)
-data class AccountContinueWatching(val current: AccountViewingRecord, val next: Entry?)
+data class AccountContinueWatching(val current: AccountViewingRecord, val next: Entry?, val finished: Boolean? = current.watched)
 
-data class Viewing(val positionMs: Long = 0, val durationMs: Long = 0, val completed: Boolean = false, val known: Boolean = false, val watchedBefore: Boolean = completed) {
+data class Viewing(val positionMs: Long = 0, val durationMs: Long = 0, val completed: Boolean = false, val known: Boolean = false, val watchedBefore: Boolean = completed, val completionKnown: Boolean = known) {
     val fraction: Float get() = if (completed) 1f else if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val badge: String get() = when {
         completed -> "✓ Watched"
         watchedBefore -> "✓ Watched · replay"
         known && positionMs > 0 -> "In progress"
-        known -> "Unwatched"
+        completionKnown -> "Unwatched"
         else -> ""
     }
     val remainingMs: Long get() = (durationMs - positionMs).coerceAtLeast(0)
     val shortLabel: String get() = when {
         completed -> "Watched"
         !known -> if (durationMs > 0) "${minutes(durationMs)} total" else ""
-        positionMs <= 0 -> if (watchedBefore) "Watched · replay" else "Unwatched"
+        positionMs <= 0 -> if (watchedBefore) "Watched · replay" else if (completionKnown) "Unwatched" else ""
         durationMs > 0 -> "${(fraction * 100).toInt()}% · ${minutes(remainingMs)} left"
         else -> "${clock(positionMs)} played"
     }
     val label: String get() = when {
         !known -> ""
         completed -> "Watched"
-        positionMs <= 0 -> if (watchedBefore) "Watched · replay from beginning" else "Unwatched"
+        positionMs <= 0 -> if (watchedBefore) "Watched · replay from beginning" else if (completionKnown) "Unwatched" else ""
         durationMs > 0 -> "${if (watchedBefore) "Rewatching · " else ""}${clock(positionMs)} / ${clock(durationMs)} · ${minutes(remainingMs)} left"
         else -> "In progress · ${clock(positionMs)} played"
     }

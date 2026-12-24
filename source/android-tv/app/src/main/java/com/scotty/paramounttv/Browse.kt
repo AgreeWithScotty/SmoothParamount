@@ -279,6 +279,7 @@ class AndroidBrowse(context: Context) : Browse {
         syncAccountViewing()
         val profile = client.account?.optJSONObject("activeProfile")?.optString("id").orEmpty()
         withContext(Dispatchers.IO) {
+            rows.filter { it.action == "play" && it.extra != "live" }.map { it.seriesId }.filter { it.isNotBlank() }.distinct().take(8).forEach { syncSeriesHistory(it) }
             rows.filter { it.action == "play" && it.extra != "live" && it.ref.isNotBlank() }.distinctBy { it.ref }.take(30).chunked(4).forEach { batch ->
               kotlinx.coroutines.coroutineScope { batch.map { entry -> async {
                 val key = profile + ":" + entry.ref
@@ -294,6 +295,8 @@ class AndroidBrowse(context: Context) : Browse {
               } }.awaitAll() }
             }
             persist()
+            val marks = rows.filter { it.action == "play" && it.extra != "live" }.map { viewing(it) }
+            client.playbackEvent("viewing_labels", "items=${marks.size} watched=${marks.count { it.completed }} replay=${marks.count { !it.completed && it.watchedBefore }} in_progress=${marks.count { !it.completed && !it.watchedBefore && it.positionMs > 0 }} unwatched=${marks.count { !it.completed && !it.watchedBefore && it.positionMs == 0L && it.completionKnown }} unknown=${marks.count { !it.completionKnown && it.positionMs == 0L }}")
         }
         revision++
     }

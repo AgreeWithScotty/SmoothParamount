@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
@@ -44,8 +45,10 @@ data class Frame(
     val load: Load, val title: String, val index: Int = 0, val next: Int? = null,
     val id: Long = frameIds.incrementAndGet(), val items: List<Entry>? = null,
     val notice: String = "", val scrollIndex: Int = 0, val scrollOffset: Int = 0,
-    val searchText: String? = null,
+    val searchText: String? = null, val railColumn: Int = 0, val feature: Boolean = true, val railScroll: Map<String, Pair<Int, Int>> = emptyMap(), val railColumns: Map<String, Int> = emptyMap(),
 )
+
+data class DiscoveryRail(val category: Entry, val items: List<Entry> = emptyList(), val loaded: Boolean = false, val loading: Boolean = false)
 
 class AppModel(val browse: Browse, private val scope: CoroutineScope, private val exit: () -> Unit = {}) {
     var gate by mutableStateOf(Gate.Welcome)
@@ -108,6 +111,13 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     var menuFocusRevision by mutableIntStateOf(0)
         private set
     var gridColumns by mutableIntStateOf(5)
+    var discoveryRails by mutableStateOf<List<DiscoveryRail>>(emptyList())
+        private set
+    private var discoveryKey = ""
+    private var discoveryJob: Job? = null
+    val discovery: Boolean get() = gate == Gate.App && pageKind == "home"
+    val discoveryColumn: Int get() = stack.lastOrNull()?.railColumn ?: 0
+    val discoveryFeature: Boolean get() = discovery && stack.lastOrNull()?.feature == true
     private var saving: Job? = null
     private val activationChecks = Channel<Unit>(Channel.CONFLATED)
 
@@ -130,6 +140,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     fun prime() {
         if (!browse.hasStoredSession()) return
         gate = Gate.App
+        pane = Pane.List
         spine = Section.Home.ordinal
         stack.clear()
         stack.add(Frame(Section.Home.load, Section.Home.label))
@@ -276,7 +287,99 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     }
 
     fun selected(): Entry? = if (gate == Gate.App && pane == Pane.Inspector && detailEntry != null) detailEntry
+        else if (discovery) discoveryRails.getOrNull(listIndex)?.items?.getOrNull(discoveryColumn) ?: rows.getOrNull(listIndex)
         else rows.getOrNull(if (gate == Gate.Profiles) gateIndex else listIndex)
+
+    fun prepareDiscovery() {
+        if (!discovery) return
+        val categories = rows.filter { it.action == "home" }
+        val key = "$profileRevision:${browse.signedIn}:" + categories.joinToString("|") { it.ref + it.extra }
+        if (key != discoveryKey) {
+            val previous = if(discoveryKey.startsWith("$profileRevision:${browse.signedIn}:")) discoveryRails else emptyList()
+            discoveryJob?.cancel(); discoveryJob = null; discoveryKey = key
+            discoveryRails = categories.map { category ->
+                previous.firstOrNull { it.category.ref == category.ref && it.category.extra == category.extra }?.copy(category = category, loading = false)
+                    ?: DiscoveryRail(category, browse.cached(Load("home-open", category.ref, category.extra)).take(12), loaded = false)
+            }
+        }
+        if (discoveryJob?.isActive == true || categories.isEmpty()) return
+        val wanted = (listOf(listIndex, listIndex + 1, 0) + (0..minOf(2, categories.lastIndex))).distinct()
+            .filter { it in discoveryRails.indices && !discoveryRails[it].loaded }
+        if (wanted.isEmpty()) return
+        val expected = discoveryKey
+        val generation = loadRevision
+        discoveryJob = scope.launch {
+            try {
+                for (index in wanted) {
+                    if (!discovery || expected != discoveryKey || generation != loadRevision) break
+                    val rail = discoveryRails.getOrNull(index) ?: continue
+                    discoveryRails = discoveryRails.toMutableList().also { it[index] = rail.copy(loading = true) }
+                    val load = Load("home-open", rail.category.ref, rail.category.extra)
+                    try {
+                        val page = browse.first(load)
+                        if (!discovery || expected != discoveryKey || generation != loadRevision) break
+                        browse.save(load, page.items)
+                        val cards = page.items.take(12) + rail.category.copy(title = "See all", detail = rail.category.title)
+                        discoveryRails = discoveryRails.toMutableList().also { it[index] = rail.copy(items = cards, loaded = true) }
+                        browse.playbackEvent("discovery_rail", "success row=$index items=${page.items.size}")
+                    } catch (error: CancellationException) {
+                        browse.playbackEvent("discovery_rail", "cancelled row=$index"); throw error
+                    } catch (error: Exception) {
+                        if (!discovery || expected != discoveryKey || generation != loadRevision) break
+                        val signIn = (error as? ApiException)?.code in setOf("SIGN_IN_REQUIRED", "AUTHENTICATED_ACCOUNT_NOT_RETURNED")
+                        val failure = Entry(if(signIn) "Sign in to explore" else "Try this row again", userMessage(error), action = if(signIn) "sign-in" else "discovery-retry", ref = index.toString())
+                        discoveryRails = discoveryRails.toMutableList().also { it[index] = rail.copy(items = rail.items + failure, loaded = true) }
+                        browse.playbackEvent("discovery_rail", "failed row=$index code=${(error as? ApiException)?.code ?: error.javaClass.simpleName}")
+                    }
+                }
+            } finally {
+                if (expected == discoveryKey && generation == loadRevision) {
+                    discoveryRails = discoveryRails.map { it.copy(loading = false) }
+                    discoveryJob = null
+                    if(discovery && coroutineContext.isActive) prepareDiscovery()
+                }
+            }
+        }
+    }
+
+    fun discoveryViewport(key: String): Pair<Int, Int> = stack.lastOrNull()?.railScroll?.get(key) ?: (0 to 0)
+
+    fun rememberDiscoveryScroll(page: Long, key: String, index: Int, offset: Int) {
+        if(!discovery || pageId != page || stack.isEmpty()) return
+        val frame = stack.last()
+        val value = index to offset
+        if(frame.railScroll[key] != value) stack[stack.lastIndex] = frame.copy(railScroll = frame.railScroll + (key to value))
+    }
+
+    fun chooseDiscovery(rail: Int, column: Int, feature: Boolean = false) {
+        if(!discovery || stack.isEmpty()) return
+        val items = discoveryRails.getOrNull(rail)?.items ?: return
+        if(column !in items.indices) return
+        stack[stack.lastIndex] = stack.last().copy(index = rail, railColumn = column, feature = feature)
+        pane = Pane.List
+        if(selected()?.action in setOf("show", "play")) openDetails() else open(selected())
+    }
+
+    private fun moveDiscovery(delta: Int) {
+        if(stack.isEmpty() || discoveryRails.isEmpty()) return
+        val frame = stack.last()
+        if(frame.feature) { if(delta > 0) stack[stack.lastIndex] = frame.copy(feature = false); return }
+        if(delta < 0 && frame.index == 0) { stack[stack.lastIndex] = frame.copy(feature = true); return }
+        val rail = (frame.index + delta).coerceIn(0, discoveryRails.lastIndex)
+        val positions = frame.railColumns + (discoveryRails[frame.index].category.ref to frame.railColumn)
+        val column = (positions[discoveryRails[rail].category.ref] ?: 0).coerceAtMost((discoveryRails[rail].items.size - 1).coerceAtLeast(0))
+        stack[stack.lastIndex] = frame.copy(index = rail, railColumn = column, feature = false, railColumns = positions)
+        maybeMore(rail); prepareDiscovery()
+    }
+
+    private fun nudgeDiscovery(delta: Int) {
+        if(stack.isEmpty()) return
+        val frame = stack.last()
+        if(delta < 0 && (frame.feature || frame.railColumn == 0)) { pane = Pane.Spine; return }
+        if(frame.feature) return
+        val count = discoveryRails.getOrNull(frame.index)?.items?.size ?: 0
+        stack[stack.lastIndex] = frame.copy(railColumn = (frame.railColumn + delta).coerceIn(0, (count - 1).coerceAtLeast(0)))
+    }
 
     fun chooseSection(index: Int) {
         if (index !in Section.entries.indices || gate != Gate.App) return
@@ -305,9 +408,9 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             Gate.Form -> if (form?.busy != true) gateIndex = (gateIndex + delta).coerceIn(0, (form?.fields?.size ?: 0) + 1)
             Gate.Profiles -> if (rows.isNotEmpty()) gateIndex = (gateIndex + delta).coerceIn(0, rows.lastIndex)
             Gate.App -> when (pane) {
-                Pane.Spine -> if (delta > 0 && rows.isNotEmpty()) pane = Pane.List
-                Pane.Inspector -> inspector = (inspector + delta).coerceIn(0, (actionsFor(selected()).size - 1).coerceAtLeast(0))
-                Pane.List -> moveList(delta)
+                Pane.Spine -> moveSpine(delta)
+                Pane.Inspector -> Unit
+                Pane.List -> if(discovery) moveDiscovery(delta) else moveList(delta)
             }
         }
     }
@@ -330,7 +433,6 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         val frame = stack.last()
         val step = if (linearPage()) delta else delta.sign * gridColumns
         if (step < 0 && (linearPage() && frame.index == 0 || !linearPage() && frame.index < gridColumns)) {
-            pane = Pane.Spine
             return
         }
         if (step > 0 && !linearPage() && frame.index / gridColumns == rows.lastIndex / gridColumns) return
@@ -344,6 +446,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         if (rows.isEmpty() || stack.isEmpty() || pane != Pane.List || linearPage()) return
         val frame = stack.last()
         val column = frame.index % gridColumns
+        if (direction == com.scotty.paramounttv.catalog.Direction.Left && column == 0) { pane = Pane.Spine; return }
         val next = when (direction) {
             com.scotty.paramounttv.catalog.Direction.Left -> if (column > 0) frame.index - 1 else frame.index
             com.scotty.paramounttv.catalog.Direction.Right -> if (column < gridColumns - 1 && frame.index < rows.lastIndex) frame.index + 1 else frame.index
@@ -360,9 +463,9 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         if (gate == Gate.Form) { changeFormOption(-1); return }
         if (gate != Gate.App) return
         when (pane) {
-            Pane.Spine -> moveSpine(-1)
-            Pane.List -> nudge(com.scotty.paramounttv.catalog.Direction.Left)
-            Pane.Inspector -> Unit
+            Pane.Spine -> Unit
+            Pane.List -> if(discovery) nudgeDiscovery(-1) else if(linearPage()) pane = Pane.Spine else nudge(com.scotty.paramounttv.catalog.Direction.Left)
+            Pane.Inspector -> inspector = (inspector - 1).coerceAtLeast(0)
         }
     }
 
@@ -370,9 +473,9 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         if (gate == Gate.Form) { changeFormOption(1); return }
         if (gate != Gate.App) return
         when (pane) {
-            Pane.Spine -> moveSpine(1)
-            Pane.List -> nudge(com.scotty.paramounttv.catalog.Direction.Right)
-            Pane.Inspector -> Unit
+            Pane.Spine -> if(rows.isNotEmpty()) pane = Pane.List
+            Pane.List -> if(discovery) nudgeDiscovery(1) else nudge(com.scotty.paramounttv.catalog.Direction.Right)
+            Pane.Inspector -> inspector = (inspector + 1).coerceAtMost((actionsFor(selected()).size - 1).coerceAtLeast(0))
         }
     }
 
@@ -407,7 +510,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             Gate.Profiles -> selected()?.let { switch(it.ref) }
             Gate.App -> when (pane) {
                 Pane.Spine -> if (rows.isNotEmpty()) pane = Pane.List
-                Pane.List -> open(selected())
+                Pane.List -> if(discovery && selected()?.action in setOf("show", "play")) openDetails() else open(selected())
                 Pane.Inspector -> actionsFor(selected()).getOrNull(inspector)?.let { runAction(it) }
             }
         }
@@ -461,6 +564,11 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             "sign-in" -> beginSignIn()
             "retry-account" -> { status = "Refreshing sign-in"; start() }
             "sign-out" -> openForm(NativeForm("Sign out?", "This removes the account session, saved programs and viewing history stored on this TV.", "sign-out", emptyList(), "Sign out"))
+            "discovery-retry" -> {
+                val index = entry.ref.toIntOrNull() ?: return
+                if(index in discoveryRails.indices) discoveryRails = discoveryRails.toMutableList().also { it[index] = it[index].copy(loaded = false, items = emptyList()) }
+                prepareDiscovery()
+            }
             "retry" -> reload()
             "retry-more" -> { rows = rows.filter { it.action != "retry-more" }; loadingMore = false; maybeMore(listIndex) }
             "submit-search" -> submitSearch()
@@ -710,6 +818,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         spine = section.ordinal
         memory.remove(section)
         restore(section)
+        if(section == Section.Home) pane = Pane.List
     }
 
     private fun restore(section: Section) {
@@ -734,6 +843,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     private fun stopLoads() {
         loadRevision++
         job?.cancel(); moreJob?.cancel()
+        discoveryJob?.cancel(); discoveryJob = null
         loadingMore = false
         browse.cancel()
     }
@@ -793,6 +903,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
                 }
                 noteCount(slice.items)
                 browse.save(current.load, slice.items)
+                if(current.load.kind == "home") { prepareDiscovery(); remember(); return@launch }
                 val decorated = browse.present(current.load.kind, slice.items)
                 if (!currentLoad(current.id, revision)) return@launch
                 rows = applyArt(rows, decorated)

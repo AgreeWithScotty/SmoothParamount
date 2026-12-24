@@ -1,8 +1,8 @@
 # Smooth Paramount — Android TV
 
-Version **0.10.0-cinema** is the US Paramount+ client in Kotlin and Jetpack Compose for TV. It uses native Media3 playback and the ONN D-pad. No WebView, browser playback, or official-app handoff is used.
+Version **0.11.0-discovery** is the US Paramount+ client in Kotlin and Jetpack Compose for TV. It uses native Media3 playback and the ONN D-pad. No WebView, browser playback, or official-app handoff is used.
 
-Install the APK in [packages/android-tv/0.10.0](../../packages/android-tv/0.10.0/). The application ID remains `com.agreewithscotty.smoothparamount`. This build uses the original local private-preview signing key. The Cursor-built 0.4.2/0.4.3 debug certificate differs; those installations need a fresh install and sign-in. Later builds using the private-preview key can update this build in place.
+Install the APK in [packages/android-tv/0.11.0](../../packages/android-tv/0.11.0/). The application ID remains `com.agreewithscotty.smoothparamount`. This build uses the original local private-preview signing key. The Cursor-built 0.4.2/0.4.3 debug certificate differs; those installations need a fresh install and sign-in. Later builds using the private-preview key can update this build in place.
 
 Activation-code and email sign-in call Paramount+ directly. Account status must return an authenticated profile before login is accepted. The activation code is shown only on the TV; use paramountplus.com/androidtv on your own device. Passwords and activation codes are never saved. Cookies, the local per-profile saved list and viewing history use Android Keystore AES-GCM storage.
 
@@ -59,3 +59,9 @@ Next-episode selection now uses Paramount’s continuous-play nextEpisode.json r
 Selected artwork now fills the upper browse backdrop with directional gradients for legibility. A native mountain/wordmark heads the navigation. Categories use full-bleed artwork with overlaid labels; programs retain title captions, saved marks and real viewing progress. The grid uses four to six columns with at least three visible rows in the standard layout. The focus treatment combines a light outline, a small scale/elevation change and a contrasting caption. Sign-in, activation, profile/PIN forms, settings, details and player controls share the same navy, blue and white surfaces. Details use a wide backdrop and a separate action panel. The original individualized launcher artwork is retained.
 
 See [TV_DESIGN.md](../../docs/TV_DESIGN.md). UI changes do not establish account-sync or protected-playback success.
+
+## Discovery and watch-state correction — 0.11.0
+
+The previous category grid is replaced on Home by a featured actual program and horizontal provider-backed content rows. The left navigation drawer uses Up/Down and Right/OK to enter content. Poster rows use Left/Right; Down/Up changes rows or returns to the featured action. Per-row selection and horizontal viewport, vertical viewport and nested parent state are retained. Title actions run horizontally with Left/Right. Other forms and player controls keep their vertical order.
+
+Native hasWatched history and hasFinishedCurrentEpisode in Keep Watching describe different facts and are now handled separately. Unfinished replays keep their prior watched history. Explicit newer unwatched flags can replace stale marks. Zero or full-duration scalar resume values do not establish completion; unknown status is visible as unavailable. Visible episodes also refresh per-series account history. Redacted viewing_labels outcomes count the displayed states without listing titles/account identifiers.

@@ -93,26 +93,42 @@ class Shelf {
         val target = accountMarks.getOrPut(profile) { LinkedHashMap() }
         records.forEach { row ->
             val previous = target[row.entry.ref]
-            val watched = row.watched ?: previous?.optBoolean("watched") ?: false
-            target[row.entry.ref] = record(row.entry, row.positionMs ?: previous?.optLong("position") ?: 0)
-                .put("finished", row.watched ?: previous?.optBoolean("finished") ?: false)
-                .put("completionAuthoritative", row.watched != null)
-                .put("watched", watched || previous?.optBoolean("watched") == true)
-                .put("watchedAt", maxOf(row.timestampMs, previous?.optLong("watchedAt") ?: 0)).put("account", true)
+            val previousTime = previous?.optLong("watchedAt") ?: 0L
+            val olderPosition = row.timestampMs > 0 && previousTime > row.timestampMs
+            // History flags and current-playback positions have independent timestamps.
+            val flagTime = previous?.optLong("historyFlagAt")?.takeIf { it > 0 } ?: previousTime
+            val acceptFlag = row.watched != null && (previous?.optBoolean("completionAuthoritative") != true || row.timestampMs == 0L || flagTime == 0L || row.timestampMs >= flagTime)
+            val known = acceptFlag || previous?.optBoolean("completionAuthoritative") == true
+            val watched = if(acceptFlag) row.watched == true else previous?.optBoolean("watched") == true
+            val item = row.entry.copy(durationMs = maxOf(row.entry.durationMs, previous?.optLong("duration") ?: 0L),
+                image = row.entry.image.ifBlank { previous?.optString("image").orEmpty() },
+                backdrop = row.entry.backdrop.ifBlank { previous?.optString("backdrop").orEmpty() },
+                logo = row.entry.logo.ifBlank { previous?.optString("logo").orEmpty() },
+                seriesId = row.entry.seriesId.ifBlank { previous?.optString("seriesId").orEmpty() })
+            val position = if(olderPosition) previous?.optLong("position") ?: 0L else row.positionMs ?: previous?.optLong("position") ?: 0L
+            target[row.entry.ref] = record(item, position)
+                .put("finished", if(acceptFlag) row.watched == true else previous?.optBoolean("finished") == true)
+                .put("completionAuthoritative", known).put("watched", watched)
+                .put("historyFlagAt", if(acceptFlag) row.timestampMs else flagTime)
+                .put("watchedAt", maxOf(row.timestampMs, previousTime))
+                .put("fetchedAt", System.currentTimeMillis()).put("account", true)
         }
     }
 
     @Synchronized fun importContinue(rows: List<AccountContinueWatching>, expectedProfile: String) {
         if (profile != expectedProfile) return
-        importHistory(rows.map { it.current }, expectedProfile)
+        // hasFinishedCurrentEpisode describes this playback, not lifetime watched history.
+        importHistory(rows.map { it.current.copy(watched = if (it.finished == true) true else null) }, expectedProfile)
         val cursors = LinkedHashMap<String, JSONObject>()
         rows.forEach { row ->
             val current = row.current
-            val target = if (current.watched == true) row.next ?: current.entry else current.entry
-            if (current.watched != true || row.next != null) {
+            val target = if (row.finished == true) row.next ?: current.entry else current.entry
+            if (row.finished != true || row.next != null) {
                 val cursor = record(target, if (target.ref == current.entry.ref) current.positionMs ?: 0 else 0)
                     .put("finished", false).put("watched", accountMarks[profile]?.get(target.ref)?.optBoolean("watched") == true)
-                    .put("watchedAt", current.timestampMs).put("account", true).put("accountNext", target.ref != current.entry.ref)
+                    .put("playbackCompletionKnown", target.ref == current.entry.ref && row.finished != null)
+                    .put("watchedAt", current.timestampMs).put("fetchedAt", System.currentTimeMillis())
+                    .put("account", true).put("accountNext", target.ref != current.entry.ref)
                 cursors[target.seriesId.ifBlank { target.ref }] = cursor
             }
         }
@@ -127,8 +143,11 @@ class Shelf {
         val remote = if (cursor != null && cursor.optLong("watchedAt") >= (history?.optLong("watchedAt") ?: 0)) cursor else history
         if (local == null) return remote
         if (remote == null) return local
-        if (local.optBoolean("pendingProgress") && local.optLong("watchedAt") >= remote.optLong("watchedAt")) return local
-        return if (remote.optLong("watchedAt") > local.optLong("watchedAt") || remote.optLong("positionFetchedAt") > local.optLong("watchedAt")) remote else local
+        val remoteTime = remote.optLong("watchedAt")
+        val localTime = local.optLong("watchedAt")
+        if (local.optBoolean("pendingProgress") && (remoteTime == 0L || localTime >= remoteTime)) return local
+        if (remoteTime > 0 && remoteTime < localTime) return local
+        return if (remoteTime >= localTime || remote.optLong("fetchedAt") > localTime || remote.optLong("positionFetchedAt") > localTime) remote else local
     }
     private fun allMarks(): List<JSONObject> = ((watching[profile]?.keys ?: emptySet()) + (accountMarks[profile]?.keys ?: emptySet())).mapNotNull { bestMark(it) }
 
@@ -137,12 +156,13 @@ class Shelf {
         val list = accountMarks.getOrPut(profile) { LinkedHashMap() }
         val previous = list[entry.ref]
         val complete = entry.copy(durationMs = maxOf(entry.durationMs, previous?.optLong("duration") ?: 0), image = entry.image.ifBlank { previous?.optString("image").orEmpty() }, backdrop = entry.backdrop.ifBlank { previous?.optString("backdrop").orEmpty() }, logo = entry.logo.ifBlank { previous?.optString("logo").orEmpty() }, seriesId = entry.seriesId.ifBlank { previous?.optString("seriesId").orEmpty() }, seasonNumber = entry.seasonNumber.takeIf { it > 0 } ?: previous?.optInt("seasonNumber") ?: 0, episodeNumber = entry.episodeNumber.takeIf { it > 0 } ?: previous?.optInt("episodeNumber") ?: 0)
-        val atEnd = complete.durationMs > 0 && position >= complete.durationMs
-        val finished = if (position == 0L || previous?.optBoolean("completionAuthoritative") == true) previous?.optBoolean("finished") == true else atEnd
+        // A scalar resume position, including zero or duration, carries no watched flag.
+        val finished = previous?.optBoolean("finished") == true
         list[entry.ref] = record(complete, if (finished && position == 0L) previous?.optLong("position") ?: position else position)
             .put("finished", finished).put("watched", finished || previous?.optBoolean("watched") == true || previous?.optBoolean("finished") == true)
             .put("positionFetchedAt", System.currentTimeMillis()).put("watchedAt", previous?.optLong("watchedAt") ?: 0).put("account", true)
             .put("completionAuthoritative", previous?.optBoolean("completionAuthoritative") == true)
+            .put("historyFlagAt", previous?.optLong("historyFlagAt") ?: previous?.optLong("watchedAt") ?: 0L)
         accountCursors[profile]?.values?.filter { it.optString("ref") == entry.ref && !it.optBoolean("accountNext") }?.forEach {
             it.put("position", position).put("positionFetchedAt", System.currentTimeMillis())
         }
@@ -160,9 +180,25 @@ class Shelf {
     @Synchronized fun isAccountNext(ref: String): Boolean = bestMark(ref)?.optBoolean("accountNext") == true
     @Synchronized fun viewing(ref: String, duration: Long = 0): Viewing {
         val mark = bestMark(ref) ?: return Viewing(durationMs = duration)
+        val history = accountMarks[profile]?.get(ref)
         val local = watching[profile]?.get(ref)
-        val watched = mark.optBoolean("watched", mark.optBoolean("finished")) || accountMarks[profile]?.get(ref)?.optBoolean("watched") == true || local?.optBoolean("watched") == true || local?.optBoolean("finished") == true
-        return Viewing(mark.optLong("position"), maxOf(duration, mark.optLong("duration")), mark.optBoolean("finished"), true, watched)
+        val authoritative = mark.optBoolean("completionAuthoritative") || mark.optBoolean("playbackCompletionKnown") || mark.optBoolean("localPlayback")
+        val historyKnown = history?.optBoolean("completionAuthoritative") == true
+        val localKnown = local?.optBoolean("localPlayback") == true || local?.optBoolean("finished") == true
+        val watched = when {
+            mark === local -> mark.optBoolean("watched", mark.optBoolean("finished")) || (historyKnown && history?.optBoolean("watched") == true)
+            historyKnown -> history?.optBoolean("watched") == true
+            else -> mark.optBoolean("watched") || (localKnown && local?.optBoolean("watched") == true)
+        }
+        val finished = when {
+            mark.optBoolean("accountNext") -> historyKnown && history?.optBoolean("finished") == true
+            authoritative -> mark.optBoolean("finished")
+            historyKnown -> history?.optBoolean("finished") == true
+            localKnown -> local?.optBoolean("finished") == true && mark.optLong("position") == 0L
+            else -> false
+        }
+        return Viewing(mark.optLong("position"), maxOf(duration, mark.optLong("duration")), finished, true,
+            watched || finished, authoritative || historyKnown || localKnown)
     }
 
     @Synchronized fun note(entry: Entry, positionMs: Long, finished: Boolean, reason: String = "checkpoint") {
@@ -174,7 +210,7 @@ class Shelf {
         val ended = finished || (previous?.optBoolean("finished") == true && reason !in setOf("start", "seek"))
         val watched = ended || previous?.optBoolean("watched") == true || previous?.optBoolean("finished") == true || accountMarks[profile]?.get(entry.ref)?.optBoolean("watched") == true
         list[entry.ref] = record(complete, positionMs.coerceAtLeast(0)).put("finished", ended).put("watched", watched)
-            .put("pendingProgress", true).put("watchedAt", System.currentTimeMillis())
+            .put("localPlayback", true).put("pendingProgress", true).put("watchedAt", System.currentTimeMillis())
     }
 
     @Synchronized fun acknowledgeProgress(ref: String, position: Long, expectedProfile: String) {
@@ -186,7 +222,7 @@ class Shelf {
         }
     }
 
-    @Synchronized fun toJson(): JSONObject = JSONObject().put("saved", dump(saved)).put("watching", dump(watching)).put("cloud", dump(cloud)).put("pending", dump(pending)).put("accountMarks", dump(accountMarks)).put("accountCursors", dump(accountCursors))
+    @Synchronized fun toJson(): JSONObject = JSONObject().put("viewingSchema", 2).put("saved", dump(saved)).put("watching", dump(watching)).put("cloud", dump(cloud)).put("pending", dump(pending)).put("accountMarks", dump(accountMarks)).put("accountCursors", dump(accountCursors))
 
     @Synchronized fun load(json: JSONObject) {
         saved.clear(); watching.clear(); cloud.clear(); pending.clear(); accountMarks.clear(); accountCursors.clear()
@@ -195,6 +231,12 @@ class Shelf {
         readInto(json.optJSONObject("cloud"), cloud)
         readInto(json.optJSONObject("pending"), pending)
         readInto(json.optJSONObject("accountMarks"), accountMarks)
+        // Older builds inferred completion from resume time. Those are not provider watched flags.
+        if(json.optInt("viewingSchema") < 2) accountMarks.values.forEach { profileMarks ->
+            profileMarks.values.filter { !it.optBoolean("completionAuthoritative") || !it.optBoolean("finished") }.forEach {
+                it.put("finished", false).put("watched", false).put("completionAuthoritative", false)
+            }
+        }
         readInto(json.optJSONObject("accountCursors"), accountCursors)
     }
 
@@ -217,7 +259,7 @@ class Shelf {
     private fun entry(json: JSONObject): Entry {
         val position = json.optLong("position")
         val ref = json.optString("ref")
-        val detail = if (json.optBoolean("finished")) "Watched" else if (position > 0) viewing(ref, json.optLong("duration")).label else json.optString("detail")
+        val detail = viewing(ref, json.optLong("duration")).label.ifBlank { json.optString("detail") }
         return Entry(json.optString("title"), detail, json.optString("image"), json.optString("action", "play"), ref, json.optString("extra"), json.optString("backdrop"), json.optString("logo"), json.optLong("duration"), viewing = viewing(ref, json.optLong("duration")), seriesId = json.optString("seriesId"), seasonNumber = json.optInt("seasonNumber"), episodeNumber = json.optInt("episodeNumber"), endCreditsMs = json.optLong("endCreditsMs"))
     }
 

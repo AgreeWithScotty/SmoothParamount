@@ -877,7 +877,7 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
     }
 
     private fun keepWatching(): List<Entry> = accountContinueWatching().map { row ->
-        if (row.current.watched == true) row.next ?: row.current.entry else row.current.entry
+        if (row.finished == true) row.next ?: row.current.entry else row.current.entry
     }.distinctBy { it.ref }
 
     private fun localDma(): String? {

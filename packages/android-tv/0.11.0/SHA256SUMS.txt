@@ -1,0 +1,2 @@
+42118df2d3c3856d791c0e714cf6a2951bc066a8a46838199acfdf1d9d344e8e  SmoothParamount-0.11.0-discovery.apk
+133bf611bf3ece17b4aa8b7ff63d5c43342e821bb12183fe014d53d9e41a2f9f  SmoothParamount-0.11.0-discovery-source.zip
