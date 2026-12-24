@@ -213,6 +213,10 @@ class Shelf {
             .put("localPlayback", true).put("pendingProgress", true).put("watchedAt", System.currentTimeMillis())
     }
 
+    @Synchronized fun pendingCompletions(): List<Entry> = watching[profile]?.values.orEmpty()
+        .filter { it.optBoolean("finished") && it.optBoolean("pendingProgress") && it.optLong("duration") > 0 }
+        .map { entry(it) }
+
     @Synchronized fun acknowledgeProgress(ref: String, position: Long, expectedProfile: String) {
         if (profile != expectedProfile) return
         val mark = watching[profile]?.get(ref) ?: return

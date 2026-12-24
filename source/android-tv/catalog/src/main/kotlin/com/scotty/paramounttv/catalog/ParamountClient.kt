@@ -563,34 +563,46 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
         verify()
     }
 
-    fun beacon(contentId: String, positionMs: Long, onResult: (Boolean) -> Unit = {}) {
+    fun beacon(contentId: String, positionMs: Long, completed: Boolean = false, seriesId: String = "", onResult: (Boolean) -> Unit = {}) {
         val profile = account?.optJSONObject("activeProfile") ?: return
         if (positionMs < 0) return
+        val profileId = profile.text("id")
         val query = linkedMapOf(
-            "contentid" to contentId,
-            "userid" to profile.text("userId"),
-            "profileid" to profile.text("referenceProfileId"),
-            "medtime" to (positionMs / 1000).toString(),
-            "premium" to "true",
-            "sessionid" to "",
-            "platform" to "",
+            "contentid" to contentId, "userid" to profile.text("userId"),
+            "profileid" to profile.text("referenceProfileId"), "medtime" to (positionMs / 1000).toString(),
+            "premium" to "true", "sessionid" to "", "platform" to "",
         )
-        // Media3 callbacks run on the main thread. Snapshot the profile above, then
-        // serialize beacons off that thread, including the final mark on Close.
         enqueueProgress {
             try {
-                exchange("https://sparrow.paramountplus.com/streamer/v1.0/ingest/beacon.json", query, "GET", null, "progress_sync", false, false)
-                if (account?.optJSONObject("activeProfile")?.text("id") != profile.text("id")) {
-                    note("progress_confirm", "profile_changed_ignored", 0)
-                    onResult(false)
-                    return@enqueueProgress
+                if(account?.optJSONObject("activeProfile")?.text("id") != profileId) {
+                    note("progress_sync", "cancelled_profile_changed", 0); onResult(false); return@enqueueProgress
                 }
-                val saved = resumePosition(contentId, "progress_confirm_read")
-                val confirmed = kotlin.math.abs(saved - positionMs) <= 15_000
-                note("progress_confirm", if (confirmed) "confirmed" else "not_yet_visible", 200)
-                onResult(confirmed)
-            } catch (error: Exception) {
-                note("progress_sync", (error as? ApiException)?.code ?: error.javaClass.simpleName, (error as? ApiException)?.http ?: 0)
+                val response = exchange("https://sparrow.paramountplus.com/streamer/v1.0/ingest/beacon.json", query, "GET", null, "progress_sync", false, false)
+                if(!response.optBoolean("success")) throw ApiException("progress_sync", "PROGRESS_WRITE_REJECTED", 200)
+                if(account?.optJSONObject("activeProfile")?.text("id") != profileId) {
+                    note("progress_confirm", "profile_changed_ignored", 0); onResult(false); return@enqueueProgress
+                }
+                if(completed) {
+                    // A nearby resume position proves a position write, not a watched/completion write.
+                    var confirmed = false
+                    for(attempt in 1..3) {
+                        if(account?.optJSONObject("activeProfile")?.text("id") != profileId) break
+                        val history = accountHistory(seriesId)
+                        confirmed = history.any { it.entry.ref == contentId && it.watched == true }
+                        if(!confirmed) confirmed = accountContinueWatching().any { it.current.entry.ref == contentId && it.finished == true }
+                        note("completion_confirm", "attempt=$attempt watched=$confirmed", 200)
+                        if(confirmed) break
+                        if(attempt < 3) Thread.sleep(attempt * 500L)
+                    }
+                    onResult(confirmed)
+                } else {
+                    val saved = resumePosition(contentId, "progress_confirm_read")
+                    val confirmed = kotlin.math.abs(saved - positionMs) <= 15_000
+                    note("progress_confirm", if(confirmed) "confirmed" else "not_yet_visible", 200)
+                    onResult(confirmed)
+                }
+            } catch(error: Exception) {
+                note(if(completed) "completion_sync" else "progress_sync", (error as? ApiException)?.code ?: error.javaClass.simpleName, (error as? ApiException)?.http ?: 0)
                 onResult(false)
             }
         }

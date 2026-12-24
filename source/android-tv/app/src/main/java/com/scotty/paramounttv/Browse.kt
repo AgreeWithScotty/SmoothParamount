@@ -218,6 +218,7 @@ class AndroidBrowse(context: Context) : Browse {
 
     override suspend fun preload() {
         syncAccountViewing()
+        retryCompletedProgress()
         val profile = client.account?.optJSONObject("activeProfile")?.optString("id")
         kotlinx.coroutines.supervisorScope {
             listOf("groups", "genres", "collections", "channels", "sports", "mine", "progress", "search", "settings").map { kind ->
@@ -455,17 +456,42 @@ class AndroidBrowse(context: Context) : Browse {
         checkpoint(Plan("", "", "", contentId, title, 0, live, false, image), positionMs, 0, finished, "checkpoint")
     }
 
-    override fun checkpoint(plan: Plan, positionMs: Long, durationMs: Long, finished: Boolean, reason: String) {
-        if (plan.preview || plan.live) return
-        shelf.note(Entry(plan.title, "", plan.image, "play", plan.contentId, durationMs = durationMs, seriesId = plan.seriesId, seasonNumber = plan.seasonNumber, episodeNumber = plan.episodeNumber, endCreditsMs = plan.endCreditsMs), positionMs, finished, reason)
-        persist(); revision++
-        client.playbackEvent("progress_local", "event=$reason position_ms=$positionMs duration_ms=$durationMs finished=$finished")
+    private fun retryCompletedProgress() {
+        if(!client.signedIn) return
         val profile = client.account?.optJSONObject("activeProfile")?.optString("id")
         val shelfProfile = shelf.profileKey()
-        if (client.signedIn && (positionMs > 0 || reason == "start")) client.beacon(plan.contentId, positionMs) { confirmed ->
-            background.launch { if (client.account?.optJSONObject("activeProfile")?.optString("id") == profile) {
-                if (confirmed) { shelf.acknowledgeProgress(plan.contentId, positionMs, shelfProfile); persist() }
-                progressNotice = if (confirmed) "" else "Paramount+ progress save could not be confirmed. Your position is saved on this TV."; revision++
+        val entries = shelf.pendingCompletions()
+        if(entries.isNotEmpty()) client.playbackEvent("completion_retry", "queued=${entries.size}")
+        entries.forEach { entry ->
+            client.beacon(entry.ref, entry.durationMs, true, entry.seriesId) { confirmed ->
+                background.launch {
+                    if(client.account?.optJSONObject("activeProfile")?.optString("id") != profile) return@launch
+                    if(confirmed) { shelf.acknowledgeProgress(entry.ref, entry.durationMs, shelfProfile); persist(); syncAccountViewing(true) }
+                    client.playbackEvent("completion_retry", if(confirmed) "confirmed" else "unconfirmed")
+                    revision++
+                }
+            }
+        }
+    }
+
+    override fun checkpoint(plan: Plan, positionMs: Long, durationMs: Long, finished: Boolean, reason: String) {
+        if(plan.preview || plan.live) return
+        val duration = maxOf(plan.durationMs, durationMs.coerceAtLeast(0))
+        val position = if(finished && duration > 0) duration else positionMs.coerceAtLeast(0)
+        shelf.note(Entry(plan.title, "", plan.image, "play", plan.contentId, durationMs = duration, seriesId = plan.seriesId, seasonNumber = plan.seasonNumber, episodeNumber = plan.episodeNumber, endCreditsMs = plan.endCreditsMs), position, finished, reason)
+        persist(); revision++
+        client.playbackEvent("progress_local", "event=$reason position_ms=$position duration_ms=$duration finished=$finished")
+        val profile = client.account?.optJSONObject("activeProfile")?.optString("id")
+        val shelfProfile = shelf.profileKey()
+        if(client.signedIn && (position > 0 || reason == "start")) client.beacon(plan.contentId, position, finished, plan.seriesId) { confirmed ->
+            background.launch { if(client.account?.optJSONObject("activeProfile")?.optString("id") == profile) {
+                if(confirmed) {
+                    shelf.acknowledgeProgress(plan.contentId, position, shelfProfile); persist()
+                    if(finished) syncAccountViewing(true)
+                }
+                progressNotice = if(confirmed) "" else if(finished) "Completion is saved on this TV; Paramount+ has not confirmed it yet."
+                    else "Paramount+ progress save could not be confirmed. Your position is saved on this TV."
+                revision++
             } }
         }
     }

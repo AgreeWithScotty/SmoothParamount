@@ -1,0 +1,24 @@
+{
+  "date": "2026-12-23",
+  "version": "0.11.1-completion",
+  "version_code": 19,
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "build_task": ":app:assembleRelease",
+  "signing_certificate_sha256": "a3e97e6e82c6bd02001e76c7870621deae54618f5a504cb5ee44e085ee969bf8",
+  "checksums": {
+    "SmoothParamount-0.11.1-completion.apk": "aa15dc9b5188a36937c26777fbb25b42be1da93363f01652b3d89523962ce284",
+    "SmoothParamount-0.11.1-completion-source.zip": "2915f0dbd58ef00b5c42cf6895db4ba45dbd7d4b66eda90e26277a1276250967"
+  },
+  "upload_branches": [
+    "main",
+    "testing"
+  ],
+  "changes": [
+    "cache total duration before player teardown",
+    "report full observed duration at genuine playback completion",
+    "require provider success and actual watched/finished flag for completion confirmation",
+    "retain unconfirmed local completions and retry on next launch",
+    "cancel queued progress writes when active profile changes"
+  ],
+  "verification_scope": "Native signed release compiled. No playback or historical SlyGuy recovery is claimed. Past Kodi backfill requires the actual Kodi database and provider read-back."
+}

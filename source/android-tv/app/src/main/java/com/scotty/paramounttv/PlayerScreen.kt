@@ -322,6 +322,11 @@ private fun buildPlayer(
         .setPreferredTextLanguage(java.util.Locale.getDefault().language)
         .build()
     var frame = false
+    var observedDuration = plan.durationMs
+    fun durationNow(): Long {
+        if(player.duration > 0) observedDuration = maxOf(observedDuration, player.duration)
+        return observedDuration
+    }
     player.addListener(object : Player.Listener {
         override fun onRenderedFirstFrame() {
             frame = true; note(""); model.browse.playbackEvent("first_frame", "rendered")
@@ -340,11 +345,13 @@ private fun buildPlayer(
             if (frame && position > 1000) model.browse.checkpoint(plan, position, player.duration.takeIf { it > 0 } ?: plan.durationMs, player.playbackState == Player.STATE_ENDED, if (playing) "play" else "pause")
             model.browse.playbackEvent("is_playing", playing.toString())
         }
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) { durationNow() }
         override fun onPlaybackStateChanged(state: Int) {
+            val duration = durationNow()
             if (state == Player.STATE_BUFFERING) note("Buffering")
             else if (state == Player.STATE_READY) note("")
             if (state == Player.STATE_ENDED) {
-                model.browse.checkpoint(plan, player.currentPosition, player.duration.takeIf { it > 0 } ?: plan.durationMs, true, "completion")
+                model.browse.checkpoint(plan, if(duration > 0) duration else player.currentPosition, duration, true, "completion")
                 note("Playback finished")
                 onEnded()
             }
