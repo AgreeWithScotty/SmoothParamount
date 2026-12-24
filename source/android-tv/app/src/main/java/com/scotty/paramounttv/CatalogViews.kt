@@ -118,14 +118,16 @@ private fun CatalogGrid(model: AppModel, modifier: Modifier, start: Int = 0) {
     val portrait = !episodes && !seasons && model.pageKind !in setOf("channels", "sports") && rows.any { it.action in setOf("show", "play") }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val columns = when {
-            episodes -> 2
+            model.pageKind == "guide" -> 2
+            episodes -> 4
             seasons -> 4
             portrait -> (maxWidth / 115.dp).toInt().coerceIn(4, 7)
             else -> (maxWidth / 190.dp).toInt().coerceIn(3, 4)
         }
         SideEffect { model.gridColumns = columns }
         val height = when {
-            episodes -> 105.dp
+            model.pageKind == "guide" -> 105.dp
+            episodes -> 206.dp
             seasons -> 123.dp
             portrait -> ((maxHeight - 22.dp) / 2).coerceIn(128.dp, 192.dp)
             else -> 118.dp
@@ -167,7 +169,8 @@ private fun CatalogGrid(model: AppModel, modifier: Modifier, start: Int = 0) {
                 val selected = model.pane == Pane.List && model.listIndex == index
                 val tag = Modifier.testTag(if(selected) "selected-row" else "row-$index")
                 when {
-                    episodes && entry.action in setOf("play", "guide") -> EpisodeCard(model, entry, selected, tag.height(height)) { model.chooseRow(index) }
+                    episodes && model.pageKind != "guide" && entry.action == "play" -> EpisodeShelfCard(model, entry, selected, tag.height(height)) { model.chooseRow(index) }
+                    model.pageKind == "guide" && entry.action in setOf("play", "guide") -> EpisodeCard(model, entry, selected, tag.height(height)) { model.chooseRow(index) }
                     portrait && entry.action in setOf("show", "play") -> LibraryPoster(model, entry, selected, tag.height(height)) { model.chooseRow(index) }
                     else -> CollectionCard(entry, selected, seasons, tag.height(height)) { model.chooseRow(index) }
                 }

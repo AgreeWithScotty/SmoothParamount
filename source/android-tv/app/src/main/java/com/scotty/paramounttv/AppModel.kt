@@ -46,6 +46,7 @@ data class Frame(
     val id: Long = frameIds.incrementAndGet(), val items: List<Entry>? = null,
     val notice: String = "", val scrollIndex: Int = 0, val scrollOffset: Int = 0,
     val searchText: String? = null, val railColumn: Int = 0, val feature: Boolean = true, val railScroll: Map<String, Pair<Int, Int>> = emptyMap(), val railColumns: Map<String, Int> = emptyMap(), val columns: Int = 0,
+    val series: SeriesView? = null,
 )
 
 data class DiscoveryRail(val category: Entry, val items: List<Entry> = emptyList(), val loaded: Boolean = false, val loading: Boolean = false)
@@ -110,6 +111,9 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     private var loadingMore = false
     private var playbackJob: Job? = null
     private var playbackRequest = 0L
+    private var seriesJob: Job? = null
+    private var relatedJob: Job? = null
+    private var seriesRequest = 0L
     private var authJob: Job? = null
     private var profileJob: Job? = null
     private var loadRevision = 0L
@@ -122,7 +126,8 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     var gridColumns: Int
         get() = stack.lastOrNull()?.columns?.takeIf { it > 0 } ?: when(pageKind) {
             "diagnostics" -> 1
-            "settings", "account", "subscription", "devices", "help", "episodes", "history", "progress", "guide" -> 2
+            "settings", "account", "subscription", "devices", "help", "guide" -> 2
+            "episodes", "history", "progress" -> 4
             "show", "profiles", "manage-profiles", "channels", "sports" -> 4
             else -> if(pageKind == "search" || rows.any { it.action in setOf("show", "play") }) 7 else 4
         }
@@ -147,6 +152,187 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     val pageId: Long get() = stack.lastOrNull()?.id ?: 0
     val scrollIndex: Int get() = stack.lastOrNull()?.scrollIndex ?: 0
     val scrollOffset: Int get() = stack.lastOrNull()?.scrollOffset ?: 0
+    val seriesView: SeriesView? get() = stack.lastOrNull()?.series?.takeIf { pageKind == "show" }
+    private fun seriesUpdate(change: (SeriesView) -> SeriesView) {
+        val frame = stack.lastOrNull() ?: return
+        val current = frame.series ?: return
+        stack[stack.lastIndex] = frame.copy(series = change(current))
+    }
+
+    fun rememberSeriesRail(id: Long, area: SeriesArea, key: String, index: Int, offset: Int) {
+        val view = seriesView ?: return
+        if(pageId != id || gate != Gate.App) return
+        val value = index to offset
+        when(area) {
+            SeriesArea.Tabs -> if(view.tabScroll != value) seriesUpdate { it.copy(tabScroll = value) }
+            SeriesArea.Episodes -> if(view.key == key && view.episodes.scroll != value) seriesUpdate { it.copy(pages = it.pages + (key to it.episodes.copy(scroll = value))) }
+            SeriesArea.Related -> if(view.relatedScroll != value) seriesUpdate { it.copy(relatedScroll = value) }
+            else -> Unit
+        }
+    }
+
+    /** Series-specific controls are rows of actions, tabs, episodes and recommendations. */
+    private fun prepareSeries() {
+        if(pageKind != "show" || stack.isEmpty()) return
+        val frame = stack.last()
+        val prior = frame.series ?: SeriesView(Entry(frame.title, action="show", ref=frame.load.ref))
+        val about = rows.firstOrNull { it.action == "none" && it.detail.isNotBlank() }
+        val art = rows.firstOrNull { it.logo.isNotBlank() || it.backdrop.isNotBlank() }
+        val tabs = rows.filter { it.action in setOf("season", "episodes") }
+        val previousTab = prior.tabs.getOrNull(prior.tab)
+        val tab = tabs.indexOfFirst { it.ref == previousTab?.ref && it.extra == previousTab?.extra }.takeIf { it >= 0 } ?: prior.tab.coerceIn(0, tabs.lastIndex.coerceAtLeast(0))
+        val show = prior.show.copy(detail = about?.detail?.ifBlank { prior.show.detail } ?: prior.show.detail,
+            synopsis = about?.detail?.ifBlank { prior.show.synopsis } ?: prior.show.synopsis,
+            logo = art?.logo?.ifBlank { prior.show.logo } ?: prior.show.logo,
+            backdrop = art?.backdrop?.ifBlank { prior.show.backdrop } ?: prior.show.backdrop)
+        stack[stack.lastIndex] = frame.copy(series = prior.copy(show = show, tabs = tabs, tab = tab, relatedSource = rows.firstOrNull { it.action == "related" }))
+        ensureSeriesData()
+    }
+
+    fun ensureSeriesData() {
+        val view = seriesView ?: return
+        if(view.tabs.isNotEmpty() && !view.episodes.loaded && seriesJob?.isActive != true) loadSeriesEpisodes()
+        if(view.relatedSource != null && !view.relatedLoaded && relatedJob?.isActive != true) loadSeriesRelated()
+    }
+
+    private fun loadSeriesEpisodes(more: Boolean = false) {
+        val view = seriesView ?: return
+        val load = view.load ?: return
+        val id = pageId
+        val key = view.key
+        val previous = view.episodes
+        val cursor = if(more) previous.next ?: return else null
+        seriesJob?.cancel()
+        val request = ++seriesRequest
+        val cached = if(more) previous.rows else browse.cached(load).ifEmpty { previous.rows }.filter { it.action != "series-retry" }
+        seriesUpdate { it.copy(pages = it.pages + (key to previous.copy(rows = cached, loading = true, error = ""))) }
+        seriesJob = scope.launch {
+            try {
+                val slice = if(cursor == null) browse.first(load) else browse.more(load, cursor)
+                if(!isActive || pageId != id || request != seriesRequest || seriesView?.key != key) return@launch
+                val items = slice.items.map { it.copy(seriesId = it.seriesId.ifBlank { view.show.ref }, seasonNumber = it.seasonNumber.takeIf { n -> n > 0 } ?: load.extra.toIntOrNull() ?: 0) }
+                val combined = (if(more) cached + items else items).distinctBy { it.action + ":" + it.ref }
+                val current = browse.seriesCurrent(view.show)?.takeUnless { browse.viewing(it).completed }
+                val index = if(!previous.loaded && !more && current != null) combined.indexOfFirst { it.ref == current.ref }.takeIf { it >= 0 } ?: 0 else previous.index.coerceIn(0, combined.lastIndex.coerceAtLeast(0))
+                seriesUpdate { it.copy(pages = it.pages + (key to SeriesEpisodes(combined, index, slice.next, loaded = true, scroll = previous.scroll))) }
+                browse.save(load, combined)
+            } catch(error: CancellationException) { throw error }
+            catch(error: Exception) {
+                if(!isActive || pageId != id || request != seriesRequest || seriesView?.key != key) return@launch
+                val signIn = (error as? ApiException)?.http == 401 || (error as? ApiException)?.code == "SIGN_IN_REQUIRED"
+                val message = userMessage(error)
+                seriesUpdate { current ->
+                    val old = current.episodes
+                    val kept = old.rows.filter { it.action != "series-retry" }
+                    val retry = if(kept.isNotEmpty()) kept + Entry(if(signIn) "Sign in again" else "Try again", message, action="series-retry") else kept
+                    current.copy(pages = current.pages + (key to old.copy(rows = retry, loaded = true, loading = false, error = message, signIn = signIn)))
+                }
+            }
+        }
+    }
+
+    private fun loadSeriesRelated() {
+        val view = seriesView ?: return
+        val source = view.relatedSource ?: return
+        val id = pageId
+        relatedJob?.cancel()
+        seriesUpdate { it.copy(relatedLoading = true) }
+        relatedJob = scope.launch {
+            try {
+                val load = Load("related", source.ref)
+                val page = browse.first(load)
+                val items = browse.present("related", page.items)
+                if(!isActive || pageId != id) return@launch
+                seriesUpdate { it.copy(related = items, relatedLoaded = true, relatedLoading = false, relatedIndex = it.relatedIndex.coerceIn(0, items.lastIndex.coerceAtLeast(0))) }
+            } catch(error: CancellationException) { throw error }
+            catch(error: Exception) {
+                if(isActive && pageId == id) seriesUpdate { it.copy(related = listOf(Entry("Try again", userMessage(error), action="series-related-retry")), relatedLoaded = true, relatedLoading = false) }
+            }
+        }
+    }
+
+    fun seriesPrimary(): Entry? {
+        val view = seriesView ?: return null
+        return browse.seriesCurrent(view.show)?.takeUnless { browse.viewing(it).completed }
+            ?: view.episodes.rows.firstOrNull { it.action == "play" }
+    }
+
+    fun chooseSeriesTab(index: Int) {
+        val view = seriesView ?: return
+        if(index !in view.tabs.indices) return
+        pane = Pane.List
+        seriesUpdate { it.copy(tab = index, area = SeriesArea.Tabs) }
+        if(index != view.tab) { seriesJob?.cancel(); seriesRequest++ }
+        ensureSeriesData()
+    }
+    fun chooseSeriesEpisode(index: Int) {
+        val view = seriesView ?: return
+        if(view.episodes.rows.isEmpty()) { seriesUpdate { it.copy(area = SeriesArea.Episodes) }; seriesActivate(); return }
+        if(index !in view.episodes.rows.indices) return
+        pane = Pane.List
+        seriesUpdate { it.copy(area = SeriesArea.Episodes, pages = it.pages + (it.key to it.episodes.copy(index = index))) }
+        seriesActivate()
+    }
+    fun chooseSeriesRelated(index: Int) {
+        if(index !in (seriesView?.related?.indices ?: return)) return
+        pane = Pane.List; seriesUpdate { it.copy(area = SeriesArea.Related, relatedIndex = index) }; seriesActivate()
+    }
+    fun chooseSeriesAction(index: Int) {
+        pane = Pane.List; seriesUpdate { it.copy(area = SeriesArea.Actions, action = index.coerceIn(0, 2)) }; seriesActivate()
+    }
+
+    private fun seriesHorizontal(delta: Int) {
+        val view = seriesView ?: return
+        val at = when(view.area) { SeriesArea.Actions -> view.action; SeriesArea.Tabs -> view.tab; SeriesArea.Episodes -> view.episodes.index; SeriesArea.Related -> view.relatedIndex }
+        if(delta < 0 && at == 0) { pane = Pane.Spine; return }
+        when(view.area) {
+            SeriesArea.Actions -> seriesUpdate { it.copy(action = (it.action + delta).coerceIn(0, 2)) }
+            SeriesArea.Tabs -> chooseSeriesTab((at + delta).coerceIn(0, view.tabs.lastIndex.coerceAtLeast(0)))
+            SeriesArea.Episodes -> {
+                val index = (at + delta).coerceIn(0, view.episodes.rows.lastIndex.coerceAtLeast(0))
+                seriesUpdate { it.copy(pages = it.pages + (it.key to it.episodes.copy(index = index))) }
+                if(index >= view.episodes.rows.size - 4 && view.episodes.next != null && seriesJob?.isActive != true) loadSeriesEpisodes(more = true)
+            }
+            SeriesArea.Related -> seriesUpdate { it.copy(relatedIndex = (it.relatedIndex + delta).coerceIn(0, it.related.lastIndex.coerceAtLeast(0))) }
+        }
+    }
+
+    private fun seriesVertical(delta: Int) {
+        val view = seriesView ?: return
+        val area = when(view.area) {
+            SeriesArea.Actions -> if(delta > 0) SeriesArea.Tabs else SeriesArea.Actions
+            SeriesArea.Tabs -> if(delta < 0) SeriesArea.Actions else SeriesArea.Episodes
+            SeriesArea.Episodes -> if(delta < 0) SeriesArea.Tabs else if(view.related.isNotEmpty()) SeriesArea.Related else SeriesArea.Episodes
+            SeriesArea.Related -> if(delta < 0) SeriesArea.Episodes else SeriesArea.Related
+        }
+        seriesUpdate { it.copy(area = area) }; ensureSeriesData()
+    }
+
+    private fun seriesActivate() {
+        val view = seriesView ?: return
+        if(view.tabs.isEmpty()) { rows.firstOrNull { it.action in setOf("retry", "sign-in") }?.let { open(it) }; return }
+        when(view.area) {
+            SeriesArea.Actions -> if(view.action == 2) {
+                detailEntry = (rows.firstOrNull { it.action == "none" } ?: view.show.copy(action = "none")).copy(title = view.show.title, logo = view.show.logo, backdrop = view.show.backdrop, synopsis = view.show.description())
+                pane = Pane.Inspector; inspector = 0
+            } else if(view.action == 1) save(view.show) else {
+                val episode = seriesPrimary()
+                if(episode == null) { seriesUpdate { it.copy(area = SeriesArea.Episodes) }; ensureSeriesData() }
+                else {
+                    playbackLoad = view.tabs.firstOrNull { it.extra.toIntOrNull() == episode.seasonNumber }?.let { Load("episodes", it.ref, it.extra) }
+                    play(episode.ref, false, episode.title, resume = !browse.viewing(episode).completed, source = episode)
+                }
+            }
+            SeriesArea.Tabs -> { seriesUpdate { it.copy(area = SeriesArea.Episodes) }; ensureSeriesData() }
+            SeriesArea.Episodes -> if(view.selected()?.action == "series-retry" || view.episodes.rows.isEmpty() && view.episodes.error.isNotBlank()) {
+                if(view.episodes.signIn) beginSignIn() else loadSeriesEpisodes(more = view.episodes.next != null && view.episodes.rows.isNotEmpty())
+            } else view.selected()?.let { open(it) }
+            SeriesArea.Related -> if(view.selected()?.action == "series-related-retry") loadSeriesRelated() else open(view.selected())
+        }
+    }
+
+    private fun currentEpisodeLoad(): Load? = seriesView?.takeIf { it.area == SeriesArea.Episodes }?.load
+        ?: stack.lastOrNull()?.load?.takeIf { it.kind == "episodes" }
 
     fun rememberScroll(id: Long, index: Int, offset: Int) {
         if (gate != Gate.App || pageId != id || stack.isEmpty()) return
@@ -196,7 +382,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
                 okDown = true
                 okTarget = activationTarget()
                 longOk = false
-                okPressEligible = gate == Gate.App && pane == Pane.List && selected()?.action in listOf("play", "show")
+                okPressEligible = gate == Gate.App && pane == Pane.List && selected()?.action in listOf("play", "show") && (seriesView == null || seriesView?.area in setOf(SeriesArea.Episodes, SeriesArea.Related))
                 okHeld?.cancel()
                 if (okPressEligible) {
                     val target = okTarget
@@ -240,7 +426,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         return when(gate) {
             Gate.App -> if(pane == Pane.Spine) listOf(gate, pane, spine) else if(pane == Pane.Inspector)
                 listOf(gate, pane, pageId, entry?.ref, actionsFor(entry).getOrNull(inspector))
-                else listOf(gate, pane, pageId, entry?.action, entry?.ref, entry?.extra, entry?.title, discoveryFeature)
+                else listOf(gate, pane, pageId, entry?.action, entry?.ref, entry?.extra, entry?.title, discoveryFeature, seriesView?.focusToken)
             Gate.Profiles -> listOf(gate, gateIndex, entry?.ref, profilesFailed)
             Gate.Form -> listOf(gate, form, gateIndex)
             else -> listOf(gate, gateIndex)
@@ -264,6 +450,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             } else exit()
             Gate.App -> when {
                 pane == Pane.Inspector -> { pane = Pane.List; detailEntry = null; status = "" }
+                seriesView?.area in setOf(SeriesArea.Episodes, SeriesArea.Related) -> { pane = Pane.List; seriesUpdate { it.copy(area = SeriesArea.Tabs) } }
                 stack.size > 1 -> {
                     if(pageKind == "search" && stack[stack.lastIndex - 1].load.kind == "search") {
                         val parent = stack[stack.lastIndex - 1]
@@ -327,6 +514,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     }
 
     fun selected(): Entry? = if (gate == Gate.App && pane == Pane.Inspector && detailEntry != null) detailEntry
+        else if(gate == Gate.App && seriesView != null) seriesView?.selected() ?: rows.firstOrNull { it.action in setOf("retry", "sign-in") }
         else if (discovery) discoveryRails.getOrNull(listIndex)?.items?.getOrNull(discoveryColumn) ?: rows.getOrNull(listIndex)
         else rows.getOrNull(if (gate == Gate.Profiles) gateIndex else listIndex)
 
@@ -428,6 +616,11 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
 
     fun chooseRow(index: Int) {
         if (index !in rows.indices || stack.isEmpty()) return
+        if(seriesView != null) {
+            val entry = rows[index]
+            val at = seriesView!!.tabs.indexOfFirst { it.ref == entry.ref && it.extra == entry.extra && it.action == entry.action }
+            if(at >= 0) { chooseSeriesTab(at); seriesActivate(); return }
+        }
         stack[stack.lastIndex] = stack.last().copy(index = index)
         pane = Pane.List; inspector = 0; maybeMore(index)
         open(selected())
@@ -456,7 +649,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             Gate.App -> when (pane) {
                 Pane.Spine -> moveSpine(delta)
                 Pane.Inspector -> detailScrollTick += delta
-                Pane.List -> if(discovery) moveDiscovery(delta) else moveList(delta)
+                Pane.List -> if(seriesView != null) seriesVertical(delta) else if(discovery) moveDiscovery(delta) else moveList(delta)
             }
         }
     }
@@ -531,7 +724,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         if (gate != Gate.App) return
         when (pane) {
             Pane.Spine -> Unit
-            Pane.List -> if(rows.isEmpty()) pane = Pane.Spine else if(discovery) nudgeDiscovery(-1) else if(linearPage()) pane = Pane.Spine else nudge(com.scotty.paramounttv.catalog.Direction.Left)
+            Pane.List -> if(seriesView != null) seriesHorizontal(-1) else if(rows.isEmpty()) pane = Pane.Spine else if(discovery) nudgeDiscovery(-1) else if(linearPage()) pane = Pane.Spine else nudge(com.scotty.paramounttv.catalog.Direction.Left)
             Pane.Inspector -> inspector = (inspector - 1).coerceAtLeast(0)
         }
     }
@@ -542,7 +735,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         if (gate != Gate.App) return
         when (pane) {
             Pane.Spine -> if(rows.isNotEmpty()) pane = Pane.List
-            Pane.List -> if(discovery) nudgeDiscovery(1) else nudge(com.scotty.paramounttv.catalog.Direction.Right)
+            Pane.List -> if(seriesView != null) seriesHorizontal(1) else if(discovery) nudgeDiscovery(1) else nudge(com.scotty.paramounttv.catalog.Direction.Right)
             Pane.Inspector -> inspector = (inspector + 1).coerceAtMost((actionsFor(selected()).size - 1).coerceAtLeast(0))
         }
     }
@@ -578,7 +771,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             Gate.Profiles -> if(profilesFailed && rows.isEmpty()) { if(gateIndex == 0) loadProfiles() else closeProfiles() } else selected()?.let { switch(it.ref) }
             Gate.App -> when (pane) {
                 Pane.Spine -> if (rows.isNotEmpty()) pane = Pane.List
-                Pane.List -> if(discovery && selected()?.action == "play") openDetails() else open(selected())
+                Pane.List -> if(seriesView != null) seriesActivate() else if(discovery && selected()?.action == "play") openDetails() else open(selected())
                 Pane.Inspector -> actionsFor(selected()).getOrNull(inspector)?.let { runAction(it) }
             }
         }
@@ -597,7 +790,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             "none" -> if(pageKind == "show" && entry.detail.isNotBlank()) openDetails()
             "play" -> openDetails()
             "guide" -> push(Load("guide", entry.ref), entry.title + " guide")
-            "show" -> push(Load("show", entry.ref), entry.title)
+            "show" -> push(Load("show", entry.ref), entry.title, entry)
             "group" -> push(Load("group", entry.ref), entry.title)
             "movies" -> push(Load("movies", entry.ref), entry.title.ifBlank { "Movies" })
             "home" -> push(Load("home-open", entry.ref, entry.extra), entry.title)
@@ -721,6 +914,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
 
     private fun playFocused(resume: Boolean) {
         if (gate != Gate.App || pane == Pane.Spine) return
+        if(seriesView != null && seriesView?.area in setOf(SeriesArea.Actions, SeriesArea.Tabs)) { seriesUpdate { it.copy(area = SeriesArea.Actions, action = 0) }; seriesActivate(); return }
         val entry = selected() ?: return
         if (entry.action == "play") play(entry.ref, entry.extra == "live", entry.title, resume && !browse.viewing(entry).completed)
         else if (entry.action == "guide" && entry.extra.isNotEmpty()) play(entry.extra, true, entry.title, false)
@@ -744,6 +938,15 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         val next = nextEpisode ?: return
         val load = nextEpisodeLoad
         val seasonRows = nextEpisodeRows
+        val series = seriesView
+        if(series != null && series.show.ref == next.seriesId) {
+            val tab = series.tabs.indexOfFirst { it.ref == load?.ref && it.extra == load?.extra }
+            if(tab >= 0) {
+                val key = series.tabs[tab].ref + ":" + series.tabs[tab].extra
+                val actual = seasonRows.ifEmpty { series.pages[key]?.rows.orEmpty().filter { it.ref != next.ref } + next }
+                seriesUpdate { it.copy(tab = tab, area = SeriesArea.Episodes, pages = it.pages + (key to SeriesEpisodes(actual, actual.indexOfFirst { row -> row.ref == next.ref }.coerceAtLeast(0), loaded = true))) }
+            }
+        }
         if (load != null && pageKind == "episodes" && seasonRows.isNotEmpty()) {
             val index = seasonRows.indexOfFirst { it.ref == next.ref }.coerceAtLeast(0)
             val current = stack.last()
@@ -765,7 +968,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         nextEpisodeJob = scope.launch { findNextEpisode(current, playbackLoad, revision) }
     }
 
-    private fun episodeContext(entry: Entry, load: Load? = stack.lastOrNull()?.load?.takeIf { it.kind == "episodes" }): Entry {
+    private fun episodeContext(entry: Entry, load: Load? = currentEpisodeLoad()): Entry {
         if (entry.action != "play" || entry.extra == "live" || load == null) return entry
         return entry.copy(seriesId = entry.seriesId.ifBlank { stack.lastOrNull { it.load.kind == "show" }?.load?.ref.orEmpty() },
             seasonNumber = entry.seasonNumber.takeIf { it > 0 } ?: load.extra.toIntOrNull() ?: 0)
@@ -785,9 +988,9 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         playbackJob = scope.launch {
             status = "Requesting playback"
             try {
-                val entry = (source ?: selected())?.let { browse.playbackEntry(episodeContext(it, if (source == null) stack.lastOrNull()?.load?.takeIf { frame -> frame.kind == "episodes" } else playbackLoad)) }
+                val entry = (source ?: selected())?.let { browse.playbackEntry(episodeContext(it, if (source == null) currentEpisodeLoad() else playbackLoad)) }
                 playbackEntry = entry
-                if (source == null) playbackLoad = stack.lastOrNull()?.load?.takeIf { it.kind == "episodes" }
+                if (source == null) playbackLoad = currentEpisodeLoad()
                 nextEpisode = null
                 nextEpisodeLoad = null; nextEpisodeRows = emptyList(); nextEpisodeState = ""
                 val plan = browse.plan(contentId, resume, live, title).copy(image = entry?.image.orEmpty(), durationMs = entry?.durationMs ?: 0, seriesId = entry?.seriesId.orEmpty(), seasonNumber = entry?.seasonNumber ?: 0, episodeNumber = entry?.episodeNumber ?: 0, endCreditsMs = entry?.endCreditsMs ?: 0)
@@ -886,10 +1089,10 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         }
     }
 
-    private fun push(load: Load, title: String) {
+    private fun push(load: Load, title: String, source: Entry? = null) {
         remember()
         stopLoads()
-        stack.add(Frame(load, title, 0))
+        stack.add(Frame(load, title, 0, series = source?.takeIf { load.kind == "show" }?.let { SeriesView(it) }))
         pane = Pane.List
         inspector = 0
         reload()
@@ -927,6 +1130,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         loadRevision++
         job?.cancel(); moreJob?.cancel()
         discoveryJob?.cancel(); discoveryJob = null
+        seriesJob?.cancel(); relatedJob?.cancel(); seriesRequest++
         loadingMore = false
         browse.cancel()
     }
@@ -970,6 +1174,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         val saved = browse.cached(current.load)
         rows = if (current.load.kind in setOf("mine", "progress")) saved else saved.ifEmpty { current.items.orEmpty() }
         if (rows.isNotEmpty()) stack[stack.lastIndex] = current.copy(index = current.index.coerceIn(0, rows.lastIndex))
+        if(current.load.kind == "show") prepareSeries()
         status = ""
         loading = true
         job = scope.launch {
@@ -991,6 +1196,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
                 val decorated = browse.present(current.load.kind, slice.items)
                 if (!currentLoad(current.id, revision)) return@launch
                 rows = applyArt(rows, decorated)
+                if(current.load.kind == "show") prepareSeries()
                 remember()
                 browse.save(current.load, rows)
             } catch (error: CancellationException) {

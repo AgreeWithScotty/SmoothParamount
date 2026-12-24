@@ -1,0 +1,2 @@
+2ed750ef79cc1498a245ba2fb82c7dc376afc55447e31b60c7cfc23d2fdc5293  SmoothParamount-0.14.0-series.apk
+0d097caa46c8eed99dedacc31067f622e5f6778e5c970b3fa46c749bdf137d1f  SmoothParamount-0.14.0-series-source.zip

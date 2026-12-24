@@ -1,4 +1,4 @@
-# Back navigation — Smooth Paramount 0.13.1
+# Back navigation — Smooth Paramount 0.14.0
 
 Reviewed December 24, 2026. This is the implementation map for the native Android TV app.
 
@@ -11,7 +11,7 @@ Paramount's [Android TV help](https://cbsi.my.salesforce-sites.com/CBSi/articles
 | On-screen keyboard | Hide the keyboard; keep the current field, screen and unsent input. A later Back leaves that screen. |
 | Home category's programs, collection/hub, genre or related-title page | Pop one destination and restore the exact parent list, selected item, loaded pages and viewport. This also applies when the navigation drawer has focus. |
 | Series details/seasons | Return to the originating category, search, My List or history page. |
-| Season episodes | Return to the series/season list that opened it. |
+| Series episode/recommendation shelf | Return to the season selector on the same content page, retaining its selected season and each horizontal position. |
 | Movie/episode action panel, resume/restart choices | Close the panel and retain the selected program. |
 | Playback preparation | Cancel the pending playback request and remain at its calling screen. |
 | Player buffering, playing, paused, failed or finished | Close the explicit track picker, focused credits card or visible transport first. With overlays hidden, leave playback, checkpoint/release and return to its calling episode/movie details. |
@@ -54,3 +54,5 @@ Email, creation and recovery cancellation restores the Welcome action that opene
 The shared native input host handles keyboard dismissal before leaving the screen, restores remote focus after keyboard/system-window dismissal and activity resume, and gives its Back handler precedence over text-field callbacks. Immersive native window handling retains keyboard insets. Search Back preserves submitted and edited query text. Cancelled authentication, account and playback work cannot install late navigation results.
 
 Player Back reads current recomposed overlay state: tracks, focused provider credits card, transport, then caller. Held Back does not traverse multiple destinations; distinct rapid Back presses are not blocked by a timer. See [navigation regression coverage](NAVIGATION_CHECKS.md).
+
+In 0.14, the numbered season menu is replaced by the integrated content page. Episode details and playback return to the exact episode shelf selection. Back from episode/recommendation focus returns to season selection even when the drawer has focus; Back at the series root or its header actions returns to the originating catalog. Opening a recommended series creates a real child destination; Back restores the original recommendation selection and viewport.

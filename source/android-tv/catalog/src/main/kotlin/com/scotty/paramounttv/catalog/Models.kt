@@ -18,6 +18,9 @@ data class Entry(
     val seasonNumber: Int = 0,
     val episodeNumber: Int = 0,
     val endCreditsMs: Long = 0,
+    val episodeImage: String = "",
+    val synopsis: String = "",
+    val metadata: List<String> = emptyList(),
 )
 
 data class AccountViewingRecord(val entry: Entry, val positionMs: Long?, val watched: Boolean?, val timestampMs: Long)

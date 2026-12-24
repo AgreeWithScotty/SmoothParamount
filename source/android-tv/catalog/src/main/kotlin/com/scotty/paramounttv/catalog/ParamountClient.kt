@@ -707,9 +707,40 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
     }
 
     private fun related(id: String): List<Entry> {
-        val rows = get("/v2.0/androidphone/shows/${safeToken(id)}/related/shows.json", emptyMap(), "related")
-            .optJSONArray("relatedShows") ?: JSONArray()
-        return showRows(rows)
+        val safe = safeToken(id)
+        try {
+            val rows = get("/v2.0/androidphone/shows/$safe/related/shows.json", emptyMap(), "related").optJSONArray("relatedShows") ?: JSONArray()
+            val items = showRows(rows)
+            if(items.isNotEmpty()) return items
+        } catch(error: ApiException) {
+            if(error.code == "SIGN_IN_REQUIRED") throw error
+            note("related", "legacy_unavailable", error.http)
+        }
+        // Follow the first-party show page's supplied recommendation configuration.
+        // Neither the show slug, carousel ID nor its opaque token is constructed here.
+        val slug = graph("query ShowSlugById(\$id:String!){showSlugById(id:\$id){slug}}", JSONObject().put("id", safe), "related_slug", anonymous = !signedIn)
+            .optJSONObject("showSlugById")?.text("slug").orEmpty()
+        if(slug.isBlank()) throw ApiException("related", "SHOW_SLUG_NOT_RETURNED", 0)
+        val home = graph("query ShowHomeData(\$slug:String!){showHome(slug:\$slug){carouselConfigs{title model orientation carouselId includeVersion token carouselType}}}", JSONObject().put("slug", slug), "related_config", anonymous = !signedIn)
+            .optJSONObject("showHome") ?: throw ApiException("related", "SHOW_PAGE_NOT_RETURNED", 0)
+        val configs = home.optJSONArray("carouselConfigs") ?: JSONArray()
+        val config = (0 until configs.length()).mapNotNull { configs.optJSONObject(it) }.firstOrNull {
+            val label = it.text("title").lowercase()
+            label.contains("you may also like") || label.contains("related") || it.text("model").contains("ymal", true)
+        } ?: return emptyList()
+        val token = config.text("token")
+        if(token.isBlank()) throw ApiException("related", "CAROUSEL_TOKEN_NOT_RETURNED", 0)
+        val params = JSONObject().put("start", "0").put("rows", "18")
+        for(key in listOf("model", "orientation", "carouselId", "includeVersion", "carouselType")) {
+            if(config.has(key) && !config.isNull(key)) params.put(key, config.get(key))
+        }
+        val query = "query GetHybridCarouselData(\$carouselParams:CarouselParams!,\$token:String!){carouselData(carouselParams:\$carouselParams,token:\$token){success result{data{__typename id contentType thumb ... on ShowCarouselItem{title showTitle description poster thumbLandscape hero logo}}}}}"
+        val page = graph(query, JSONObject().put("carouselParams", params).put("token", encode(token).replace("+", "%20")), "related_carousel", anonymous = !signedIn)
+            .optJSONObject("carouselData") ?: throw ApiException("related", "CAROUSEL_NOT_RETURNED", 0)
+        if(page.has("success") && !page.optBoolean("success")) throw ApiException("related", "CAROUSEL_REJECTED", 0)
+        val items = recommendationShows(page)
+        note("related", "first_party_items=${items.size}", 200)
+        return items
     }
 
     private fun collections(): List<Entry> {

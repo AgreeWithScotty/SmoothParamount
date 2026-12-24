@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-24",
+  "version": "0.14.0-series",
+  "version_code": 24,
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "build_task": ":app:assembleRelease",
+  "signing_certificate_sha256": "a3e97e6e82c6bd02001e76c7870621deae54618f5a504cb5ee44e085ee969bf8",
+  "checksums": {
+    "SmoothParamount-0.14.0-series.apk": "2ed750ef79cc1498a245ba2fb82c7dc376afc55447e31b60c7cfc23d2fdc5293",
+    "SmoothParamount-0.14.0-series-source.zip": "0d097caa46c8eed99dedacc31067f622e5f6778e5c970b3fa46c749bdf137d1f"
+  },
+  "upload_branches": [
+    "main",
+    "testing"
+  ],
+  "changes": [
+    "integrated series page with compact season/extras tabs, episode stills/descriptions and provider recommendation posters",
+    "episode artwork kept separately from show artwork through parsing, caching and encrypted history metadata",
+    "small Play/My List/About header actions and restrained program detail actions",
+    "four-column still cards for viewing history, Keep Watching and standalone episode collections",
+    "single watched label and unfinished-position progress indicators",
+    "per-row focus/viewport restoration, cancellation and provider-supplied next episode season/row selection",
+    "provider epoch air dates formatted in the television time zone",
+    "first-party recommendation configuration used when the legacy related API rejects"
+  ],
+  "navigation_tests": {
+    "passed": 16,
+    "failed": 0,
+    "device": "isolated API 36 emulator",
+    "input": "native Android remote/Back and keyboard"
+  },
+  "release_lint": "passed",
+  "catalog_tests": {
+    "total": 32,
+    "passed": 29,
+    "skipped": 3,
+    "failed": 0
+  },
+  "native_series_review": {
+    "distinct_episode_stills": true,
+    "readable_dates": true,
+    "recommendation_posters": true,
+    "recommendation_child_return": true,
+    "media_started": false
+  },
+  "onn_update": {
+    "installed_in_place": true,
+    "native_history_reached": true,
+    "back_returned_to_launcher": true,
+    "provider_media_started": false
+  },
+  "verification_scope": "Signed release and debug APKs compiled with lint. Focused production-host remote checks use isolated synthetic catalogs, native keyboard and hardware key events; no provider streams or private account writes. Existing testing alias and main/testing source only."
+}

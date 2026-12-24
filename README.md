@@ -2,17 +2,17 @@
 
 ## Current development build
 
-Version **0.13.1-navigation** is the native US Paramount+ app for Android TV, using Kotlin/Compose, remote navigation, retained account sessions and native Media3/Widevine playback.
+Version **0.14.0-series** is the native US Paramount+ app for Android TV, using Kotlin/Compose, remote navigation, retained account sessions and native Media3/Widevine playback.
 
-The Home design now extends throughout the app: numbered season cards, wide episode/history cards, dense poster libraries, search results, avatar galleries, account/settings/help dashboards, sign-in forms and confirmations. Shared blue/cyan focus, typography, glass surfaces and compact player panels replace the former generic rows/cards. See [the full screen design map](docs/SCREEN_DESIGN.md) and [remote navigation](docs/REMOTE_AND_EPISODES.md).
+Series pages now put the content first: compact season/extras tabs, landscape episode stills, descriptions and provider metadata, a recommendation poster row and small Play/My List/About actions. The repeated series-poster bug is fixed by retaining episode thumbnails separately from show artwork. History and Keep Watching use the same restrained episode-card style. See [the series redesign](docs/SERIES_DESIGN.md) and [screen design map](docs/SCREEN_DESIGN.md).
 
-The 0.13.1 update fixes remote navigation across the redesigned screens: per-screen grid movement, full focus visibility, retained parent selection, keyboard dismissal, profile/PIN/form cancellation, search query restoration and current player-overlay Back handling. See [navigation coverage](docs/NAVIGATION_CHECKS.md).
+Remote selection remains visible and retained across tabs, episodes, recommendations, details and playback. The provider's actual next-episode response restores its real season/episode selection. See [remote navigation](docs/REMOTE_AND_EPISODES.md).
 
 Watched history, current episodes and progress use the active Paramount+ profile. Full-runtime account progress is recognized as completion; completed marks survive refreshes and temporary connection failures. Next episode and credits prompts use the provider's actual returned metadata. See [account viewing](docs/ACCOUNT_VIEWING.md), [completion sync](docs/COMPLETION_SYNC.md), [player controls](docs/PLAYER_CONTROLS.md), [Back navigation](docs/BACK_NAVIGATION.md) and [feature coverage](docs/FEATURE_PARITY.md).
 
 - [Android TV source and verification limits](source/android-tv/README.md)
-- [Signed test APK](packages/android-tv/0.13.1/SmoothParamount-0.13.1-navigation.apk)
-- [APK and checksums](packages/android-tv/0.13.1/)
+- [Signed test APK](packages/android-tv/0.14.0/SmoothParamount-0.14.0-series.apk)
+- [APK and checksums](packages/android-tv/0.14.0/)
 
 Uploads are authorized for main and existing testing only. No release branch, public release, Pages change or publication workflow dispatch is included. Only these upload rules are shared with the other Android apps.
 

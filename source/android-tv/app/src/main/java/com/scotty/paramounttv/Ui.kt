@@ -175,7 +175,8 @@ internal fun TvNavigationHost(model: AppModel) {
 internal fun Magazine(model: AppModel) {
     LaunchedEffect(model.pageId, model.rows, model.browse.signedIn) { model.prepareDiscovery() }
     Box(Modifier.fillMaxSize().background(Ink)) {
-        if(model.discovery && model.discoveryRails.isNotEmpty()) key(model.pageId) { DiscoveryContent(model) }
+        if(model.seriesView != null) key(model.pageId) { SeriesScreen(model) }
+        else if(model.discovery && model.discoveryRails.isNotEmpty()) key(model.pageId) { DiscoveryContent(model) }
         else key(model.pageId) { ApplicationPage(model) }
         NavigationRail(model)
         if(model.pane == Pane.Inspector) Details(model)
@@ -211,7 +212,7 @@ private fun Details(model: AppModel) {
         if(image.isNotBlank()) Still(image, Modifier.align(Alignment.CenterEnd).fillMaxWidth(0.88f).fillMaxHeight(), if(entry.backdrop.isNotBlank()) ContentScale.Crop else ContentScale.Fit)
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Ink, 0.28f to Ink.copy(alpha = 0.94f), 0.55f to Ink.copy(alpha = 0.53f), 1f to Ink.copy(alpha = 0.05f))))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Ink.copy(alpha = 0.25f), 0.4f to Color.Transparent, 1f to Ink)))
-        BrandMark(Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 25.dp))
+        Box(Modifier.align(Alignment.TopStart).padding(start = 35.dp, top = 25.dp)) { MountainSymbol(31.dp) }
         Row(Modifier.align(Alignment.TopEnd).padding(32.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) { Glyph("back", Muted, 15.dp); Type("Back", meta.copy(fontSize = 12.sp, color = Muted)) }
         Column(Modifier.align(Alignment.BottomStart).padding(start = 82.dp, end = 42.dp, bottom = 32.dp).heightIn(max = maxHeight - 112.dp)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(detailScroll)) {
@@ -222,7 +223,8 @@ private fun Details(model: AppModel) {
                 if(entry.logo.isNotBlank()) Still(entry.logo, Modifier.width(345.dp).height(94.dp).padding(top = 14.dp), ContentScale.Fit)
                 else Type(if(entry.action == "none" && entry.title == "About") model.pageTitle else entry.title, mast.copy(fontSize = 42.sp, lineHeight = 46.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp), Modifier.fillMaxWidth(0.74f).padding(top = 16.dp), maxLines = 2)
                 if(entry.logo.isNotBlank() && entry.episodeNumber > 0) Type(entry.title, ScreenTitle.copy(fontSize = 26.sp, lineHeight = 31.sp), Modifier.padding(top = 9.dp), maxLines = 2)
-                Type(entry.detail, meta.copy(fontSize = 15.sp, color = Color(0xFFCAD5E5), lineHeight = 23.sp), Modifier.fillMaxWidth(0.67f).padding(top = 15.dp), maxLines = if(entry.action == "none") Int.MAX_VALUE else 4)
+                if(entry.facts().isNotEmpty()) Type(entry.facts().joinToString("   ·   "), meta.copy(fontSize = 11.sp, color = Muted), Modifier.padding(top = 12.dp), maxLines = 1)
+                Type(entry.description(), meta.copy(fontSize = 15.sp, color = Color(0xFFCAD5E5), lineHeight = 23.sp), Modifier.fillMaxWidth(0.67f).padding(top = 15.dp), maxLines = if(entry.action == "none") Int.MAX_VALUE else 4)
                 if(current != null) {
                     Type("${if(model.browse.viewing(current).completed) "Last watched" else "Continue"} · ${episodeLabel(current)}", meta.copy(fontSize = 14.sp, color = TvPalette.Cyan), Modifier.padding(top = 14.dp), maxLines = 1)
                     Type(model.browse.viewing(current).label, meta.copy(fontSize = 12.sp, color = Muted), Modifier.padding(top = 5.dp))
@@ -233,8 +235,8 @@ private fun Details(model: AppModel) {
                     val action = actions[index]
                     val selected = model.inspector == index
                     val label = if(action == "Open" && entry.action == "show") "Browse seasons" else action
-                    BrandedAction(label, selected, if(action == "Mark watched") "check" else if(action.contains("My List")) "save" else if(action == "Cancel") "back" else if(action == "Open") "tv" else "play",
-                        Modifier.testTag(if(selected) "selected-row" else "detail-$index"), onClick = { model.chooseInspector(index) })
+                    SeriesButton(label, if(action == "Mark watched") "check" else if(action.contains("My List")) "save" else if(action == "Cancel") "back" else if(action == "Open") "tv" else "play", selected,
+                        Modifier.testTag(if(selected) "selected-row" else "detail-$index"), primary = action.startsWith("Play") || action.startsWith("Resume") || action == "Watch live", onClick = { model.chooseInspector(index) })
                 }
             }
             if(model.status.isNotBlank()) Type(model.status, meta.copy(fontSize = 12.sp, color = Muted), Modifier.padding(top = 12.dp))
@@ -285,7 +287,7 @@ internal fun Still(url: String, modifier: Modifier, scale: ContentScale) {
 }
 
 internal suspend fun prefetch(rows: List<Entry>) {
-    val urls = rows.map { it.backdrop.ifBlank { it.image } }.filter { it.startsWith("https://") }.distinct()
+    val urls = rows.flatMap { listOf(it.episodeImage, it.backdrop.ifBlank { it.image }) }.filter { it.startsWith("https://") }.distinct()
     withContext(Dispatchers.IO) {
         for (batch in urls.chunked(4)) kotlinx.coroutines.coroutineScope {
             batch.map { url -> async { if (stills.get(url) == null) loadStill(url)?.let { stills.put(url, it) } } }.forEach { it.await() }

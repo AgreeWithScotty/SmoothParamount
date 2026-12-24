@@ -32,6 +32,7 @@ class CatalogCache(root: File) {
                         durationMs = row.optLong("durationMs"), previewRef = row.optString("previewRef"), previewUrl = row.optString("previewUrl"),
                         seriesId = row.optString("seriesId"), seasonNumber = row.optInt("seasonNumber"), episodeNumber = row.optInt("episodeNumber"),
                         endCreditsMs = row.optLong("endCreditsMs"),
+                        episodeImage = row.optString("episodeImage"), synopsis = row.optString("synopsis"), metadata = row.optJSONArray("metadata")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty(),
                     ),
                 )
             }
@@ -56,7 +57,8 @@ class CatalogCache(root: File) {
                     .put("extra", row.extra)
                     .put("backdrop", row.backdrop)
                     .put("logo", row.logo).put("durationMs", row.durationMs).put("previewRef", row.previewRef).put("previewUrl", row.previewUrl)
-                    .put("seriesId", row.seriesId).put("seasonNumber", row.seasonNumber).put("episodeNumber", row.episodeNumber).put("endCreditsMs", row.endCreditsMs),
+                    .put("seriesId", row.seriesId).put("seasonNumber", row.seasonNumber).put("episodeNumber", row.episodeNumber).put("endCreditsMs", row.endCreditsMs)
+                    .put("episodeImage", row.episodeImage).put("synopsis", row.synopsis).put("metadata", JSONArray(row.metadata)),
             )
         }
         try {

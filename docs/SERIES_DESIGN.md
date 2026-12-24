@@ -1,0 +1,17 @@
+# Series and episode presentation — 0.14.0
+
+The supplied television photographs show the difference between a content page and a menu of commands. The previous implementation devoted most of the page to season/action panels, repeated the series hero on every episode, and suppressed episode descriptions. This update changes the structure and artwork selection together.
+
+The series page contains a restrained artwork hero, show logo, selected/current episode information and small Play/Resume, My List and About actions. Compact season and extras tabs are the initial remote selection. A horizontal landscape episode shelf shows actual stills, episode titles, synopsis and returned runtime/date/rating/genre metadata. Recommendations are actual provider-returned poster entries beneath the episode shelf. Full About text remains available through its small information action.
+
+Episode stills are stored separately from the show poster and hero. The parser retains the actual thumbnail even when show artwork is present. Episode cards use that still; they do not substitute the series hero. An unavailable still has a neutral placeholder. Provider epoch air dates are formatted in the television's time zone, and content ratings use readable capitalization. Missing metadata and video quality badges are not invented. Cached catalog and encrypted per-profile history records retain the episode image, synopsis and facts through refreshes and sparse replay/checkpoint updates.
+
+Cards use imagery and text rather than blue panel fills. The focus border stays on the artwork. Completed entries have one compact watched label; unfinished positions have a thin progress line and remaining-time text. History, Keep Watching and standalone episode collections share this card style in a four-column grid. Program details separate facts from synopsis, reduce app branding and retain accessible horizontal actions.
+
+The series page has four remote areas: header actions, season tabs, episodes and recommendations. Left/Right stays within its row; Left at its first control opens the drawer. Up/Down moves between areas. Down/OK from the season selector enters episodes. Back from details returns to the exact episode; Back from an episode/recommendation area returns to season selection; Back at the series root returns to its actual caller. Opening a recommended series retains the parent recommendation selection and viewport. Each season retains its episode index and horizontal offset. Loading and error states remain cancellable, with inline Retry or Sign in actions.
+
+Pagination uses returned cursors and late responses are checked against destination/tab request identity. Provider next-episode playback selects the actual returned episode and season when returning to this page. The redesign does not introduce an inferred episode queue, change completion math or change native playback/DRM behavior.
+
+Native silent fixtures and focused remote checks cover the new layout, season switching/cancellation, child returns, metadata persistence and a deliberately nonadjacent provider-supplied next episode. Private account screenshots and provider media are excluded from source packages.
+
+When the older related-shows API rejects a request, recommendations follow the first-party show page: resolve its returned slug, read its recommendation carousel configuration and submit that exact configuration/token to the provider carousel query. Only returned, typed show IDs become native destinations. No search-derived or locally selected substitute list is used.

@@ -1,6 +1,6 @@
-# Smooth Paramount 0.13.1
+# Smooth Paramount 0.14.0
 
-Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.13.1-navigation` (versionCode 23).
+Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.14.0-series` (versionCode 24).
 
 ## Design
 
@@ -19,7 +19,7 @@ Masthead: Home, TV, Movies, Collections, Live, Sports, My List, In Progress, Sea
   each section remembers the stack and the selected tile
 
 Home row            -> that row’s titles, or Sign in if the row needs an account
-TV group            -> series -> seasons -> episodes
+TV group            -> series page: season selector -> episode shelf -> episode details
 Movies genre        -> every title in that genre
 Collection          -> hub -> hub videos
 Live channel        -> that channel’s listings
@@ -123,3 +123,7 @@ Completion controls offer the actual next available episode, Replay and Return. 
 ## Entire-application visual system — 0.13.0
 
 [SCREEN_DESIGN.md](SCREEN_DESIGN.md) supersedes the former generic grid/white utility-row descriptions. New native catalog, episode, season, search, profile, utility, authentication and confirmation surfaces share Home's visual hierarchy and blue/cyan focus. No provider/session/watched/DRM implementation is replaced by this UI change.
+
+## Series content page — 0.14.0
+
+See [SERIES_DESIGN.md](SERIES_DESIGN.md). Opening a show focuses a compact season/extras selector on the content page. Episode stills, synopses and provider metadata appear beneath it, with actual recommendation posters below. Play, My List and full About information remain small header actions. Each horizontal row and the vertical viewport retain position through child details/playback/related-series navigation. Episode image, synopsis and metadata fields survive catalog caching and encrypted per-profile history updates. Watched-state merge and provider progress dispatch semantics remain unchanged.

@@ -108,7 +108,7 @@ class Shelf {
                 seriesId = row.entry.seriesId.ifBlank { previous?.optString("seriesId").orEmpty() },
                 seasonNumber = row.entry.seasonNumber.takeIf { it > 0 } ?: previous?.optInt("seasonNumber") ?: 0,
                 episodeNumber = row.entry.episodeNumber.takeIf { it > 0 } ?: previous?.optInt("episodeNumber") ?: 0,
-                endCreditsMs = row.entry.endCreditsMs.takeIf { it > 0 } ?: previous?.optLong("endCreditsMs") ?: 0L)
+                endCreditsMs = row.entry.endCreditsMs.takeIf { it > 0 } ?: previous?.optLong("endCreditsMs") ?: 0L).withPresentation(previous)
             val position = if(olderPosition) previous?.optLong("position") ?: 0L else row.positionMs ?: previous?.optLong("position") ?: 0L
             val atEnd = item.durationMs > 0 && position >= item.durationMs
             val completedAt = previous?.optLong("completedAt")?.takeIf { it > 0 } ?: previousTime
@@ -174,7 +174,7 @@ class Shelf {
         if (profile != expectedProfile) return
         val list = accountMarks.getOrPut(profile) { LinkedHashMap() }
         val previous = list[entry.ref]
-        val complete = entry.copy(durationMs = maxOf(entry.durationMs, previous?.optLong("duration") ?: 0), image = entry.image.ifBlank { previous?.optString("image").orEmpty() }, backdrop = entry.backdrop.ifBlank { previous?.optString("backdrop").orEmpty() }, logo = entry.logo.ifBlank { previous?.optString("logo").orEmpty() }, seriesId = entry.seriesId.ifBlank { previous?.optString("seriesId").orEmpty() }, seasonNumber = entry.seasonNumber.takeIf { it > 0 } ?: previous?.optInt("seasonNumber") ?: 0, episodeNumber = entry.episodeNumber.takeIf { it > 0 } ?: previous?.optInt("episodeNumber") ?: 0)
+        val complete = entry.copy(durationMs = maxOf(entry.durationMs, previous?.optLong("duration") ?: 0), image = entry.image.ifBlank { previous?.optString("image").orEmpty() }, backdrop = entry.backdrop.ifBlank { previous?.optString("backdrop").orEmpty() }, logo = entry.logo.ifBlank { previous?.optString("logo").orEmpty() }, seriesId = entry.seriesId.ifBlank { previous?.optString("seriesId").orEmpty() }, seasonNumber = entry.seasonNumber.takeIf { it > 0 } ?: previous?.optInt("seasonNumber") ?: 0, episodeNumber = entry.episodeNumber.takeIf { it > 0 } ?: previous?.optInt("episodeNumber") ?: 0).withPresentation(previous)
         // A zero is ambiguous. Reaching the provider's actual full runtime is completion evidence.
         val atEnd = complete.durationMs > 0 && position >= complete.durationMs
         val finished = previous?.optBoolean("finished") == true || atEnd
@@ -196,7 +196,8 @@ class Shelf {
         return source.copy(durationMs = maxOf(source.durationMs, stored.durationMs), seriesId = source.seriesId.ifBlank { stored.seriesId },
             seasonNumber = source.seasonNumber.takeIf { it > 0 } ?: stored.seasonNumber,
             episodeNumber = source.episodeNumber.takeIf { it > 0 } ?: stored.episodeNumber,
-            endCreditsMs = source.endCreditsMs.takeIf { it > 0 } ?: stored.endCreditsMs)
+            endCreditsMs = source.endCreditsMs.takeIf { it > 0 } ?: stored.endCreditsMs,
+            episodeImage = source.episodeImage.ifBlank { stored.episodeImage }, synopsis = source.synopsis.ifBlank { stored.synopsis }, metadata = source.metadata.ifEmpty { stored.metadata })
     }
     @Synchronized fun pendingProgress(ref: String): Boolean = watching[profile]?.get(ref)?.optBoolean("pendingProgress") == true
     @Synchronized fun viewingSummary(): String {
@@ -232,7 +233,7 @@ class Shelf {
         val list = watching.getOrPut(profile) { LinkedHashMap() }
         if (positionMs < 1000 && !finished && reason !in setOf("start", "seek")) return
         val previous = list[entry.ref]
-        val complete = entry.copy(durationMs = maxOf(entry.durationMs, previous?.optLong("duration") ?: 0), image = entry.image.ifBlank { previous?.optString("image").orEmpty() }, backdrop = entry.backdrop.ifBlank { previous?.optString("backdrop").orEmpty() }, logo = entry.logo.ifBlank { previous?.optString("logo").orEmpty() })
+        val complete = entry.copy(durationMs = maxOf(entry.durationMs, previous?.optLong("duration") ?: 0), image = entry.image.ifBlank { previous?.optString("image").orEmpty() }, backdrop = entry.backdrop.ifBlank { previous?.optString("backdrop").orEmpty() }, logo = entry.logo.ifBlank { previous?.optString("logo").orEmpty() }).withPresentation(previous ?: accountMarks[profile]?.get(entry.ref))
         val ended = finished || (previous?.optBoolean("finished") == true && reason !in setOf("start", "seek"))
         val watched = ended || previous?.optBoolean("watched") == true || previous?.optBoolean("finished") == true || accountMarks[profile]?.get(entry.ref)?.optBoolean("watched") == true
         list[entry.ref] = record(complete, positionMs.coerceAtLeast(0)).put("finished", ended).put("watched", watched)
@@ -285,12 +286,19 @@ class Shelf {
         .put("logo", entry.logo)
         .put("seriesId", entry.seriesId).put("seasonNumber", entry.seasonNumber).put("episodeNumber", entry.episodeNumber)
         .put("endCreditsMs", entry.endCreditsMs)
+        .put("episodeImage", entry.episodeImage).put("synopsis", entry.synopsis).put("metadata", org.json.JSONArray(entry.metadata))
+
+    private fun Entry.withPresentation(previous: JSONObject?): Entry = copy(
+        episodeImage = episodeImage.ifBlank { previous?.optString("episodeImage").orEmpty() },
+        synopsis = synopsis.ifBlank { previous?.optString("synopsis").orEmpty() },
+        metadata = metadata.ifEmpty { previous?.optJSONArray("metadata")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty() },
+    )
 
     private fun entry(json: JSONObject): Entry {
         val position = json.optLong("position")
         val ref = json.optString("ref")
         val detail = viewing(ref, json.optLong("duration")).label.ifBlank { json.optString("detail") }
-        return Entry(json.optString("title"), detail, json.optString("image"), json.optString("action", "play"), ref, json.optString("extra"), json.optString("backdrop"), json.optString("logo"), json.optLong("duration"), viewing = viewing(ref, json.optLong("duration")), seriesId = json.optString("seriesId"), seasonNumber = json.optInt("seasonNumber"), episodeNumber = json.optInt("episodeNumber"), endCreditsMs = json.optLong("endCreditsMs"))
+        return Entry(json.optString("title"), detail, json.optString("image"), json.optString("action", "play"), ref, json.optString("extra"), json.optString("backdrop"), json.optString("logo"), json.optLong("duration"), viewing = viewing(ref, json.optLong("duration")), seriesId = json.optString("seriesId"), seasonNumber = json.optInt("seasonNumber"), episodeNumber = json.optInt("episodeNumber"), endCreditsMs = json.optLong("endCreditsMs"), episodeImage = json.optString("episodeImage"), synopsis = json.optString("synopsis"), metadata = json.optJSONArray("metadata")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty())
     }
 
     private fun dump(source: Map<String, Map<String, JSONObject>>): JSONObject {

@@ -10,8 +10,8 @@ android {
         applicationId 'com.agreewithscotty.smoothparamount'
         minSdk 26
         targetSdk 37
-        versionCode 23
-        versionName '0.13.1-navigation'
+        versionCode 24
+        versionName '0.14.0-series'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     buildFeatures { buildConfig true; compose true }

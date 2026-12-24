@@ -44,8 +44,8 @@ class DesignPreviewActivity : ComponentActivity() {
                     "empty", "offline", "restricted", "expired", "loading" -> model.chooseSection(Section.Mine.ordinal)
                     else -> {
                         model.chooseRow(0)
-                        if(mode in setOf("episodes", "details")) model.chooseRow(0)
-                        if(mode == "details") model.chooseRow(2)
+                        if(mode in setOf("episodes", "details")) { delay(250); model.onKey(androidx.compose.ui.input.key.Key.DirectionDown, 0) }
+                        if(mode == "details") { delay(80); model.chooseSeriesEpisode(2) }
                     }
                 }
                 delay(150)

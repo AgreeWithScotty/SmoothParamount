@@ -96,19 +96,100 @@ class RedesignedRemoteNavigationTest {
         repeat(3) { down() }; right()
         val posterIndex = model.listIndex
         ok(); assertEquals("show", model.pageKind)
-        repeat(3) { down() }; right()
-        val seasonIndex = model.listIndex
-        ok(); assertEquals("episodes", model.pageKind)
-        repeat(6) { down() }; right(); fullyVisible()
-        val episodeIndex = model.listIndex
+        rule.waitUntil(5_000) { model.seriesView?.episodes?.loaded == true }
+        repeat(6) { right() }; fullyVisible()
+        val seasonIndex = model.seriesView!!.tab
+        down(); assertEquals(SeriesArea.Episodes, model.seriesView?.area)
+        rule.waitUntil(5_000) { model.seriesView?.episodes?.loaded == true }
+        repeat(10) { right() }; fullyVisible()
+        val episodeIndex = model.seriesView!!.episodes.index
         ok(); assertEquals(Pane.Inspector, model.pane)
         right(); assertEquals(1, model.inspector)
         up(); down(); assertEquals(1, model.inspector)
-        back(); assertEquals(episodeIndex, model.listIndex); fullyVisible()
-        repeat(2) { left() }; assertEquals(Pane.Spine, model.pane)
-        back(); assertEquals("show", model.pageKind); assertEquals(seasonIndex, model.listIndex); fullyVisible()
-        down(); assertEquals(seasonIndex + 4, model.listIndex)
+        back(); assertEquals(episodeIndex, model.seriesView!!.episodes.index); fullyVisible()
+        repeat(episodeIndex + 1) { left() }; assertEquals(Pane.Spine, model.pane)
+        back(); assertEquals("show", model.pageKind); assertEquals(seasonIndex, model.seriesView!!.tab); assertEquals(SeriesArea.Tabs, model.seriesView?.area); fullyVisible()
+        right(); assertEquals(seasonIndex + 1, model.seriesView!!.tab)
         back(); assertEquals("mine", model.pageKind); assertEquals(posterIndex, model.listIndex); fullyVisible()
+    }
+
+    @Test fun seriesPageUsesCompactTabsActualCardsAndRecommendationsWithRetainedFocus() {
+        section(Section.Mine); ok()
+        rule.waitUntil(5_000) { model.seriesView?.episodes?.loaded == true && model.seriesView?.relatedLoaded == true }
+        rule.onNodeWithTag("series-season-selector").assertIsDisplayed()
+        rule.onNodeWithText("About").assertDoesNotExist()
+        up(); assertEquals(SeriesArea.Actions, model.seriesView?.area)
+        right(); ok(); assertTrue(source.saved.value); assertNull(model.player)
+        down(); right(); down()
+        rule.waitUntil(5_000) { model.seriesView?.episodes?.loaded == true }
+        repeat(5) { right() }; fullyVisible()
+        val episode = model.seriesView!!.episodes.index
+        down(); assertEquals(SeriesArea.Related, model.seriesView?.area)
+        repeat(8) { right() }; fullyVisible()
+        val related = model.seriesView!!.relatedIndex
+        val parent = model.seriesView!!.show.ref
+        ok(); assertNotEquals(parent, model.seriesView!!.show.ref)
+        back(); assertEquals(parent, model.seriesView!!.show.ref)
+        assertEquals(related, model.seriesView!!.relatedIndex); assertEquals(episode, model.seriesView!!.episodes.index); fullyVisible()
+        back(); assertEquals(SeriesArea.Tabs, model.seriesView?.area)
+        back(); assertEquals("mine", model.pageKind)
+    }
+
+    @Test fun seasonSwitchRejectsLateRowsAndEpisodeRetryRetainsTheSeries() {
+        section(Section.Mine); ok()
+        rule.waitUntil(5_000) { model.seriesView?.episodes?.loaded == true }
+        source.heldSeason = "2"
+        right(); assertEquals(1, model.seriesView!!.tab)
+        right(); rule.waitUntil(5_000) { model.seriesView?.episodes?.loaded == true }
+        source.season.complete(Unit)
+        rule.waitForIdle()
+        assertEquals(2, model.seriesView!!.tab)
+        assertTrue(model.seriesView!!.episodes.rows.all { it.seasonNumber == 3 })
+        source.failedSeason = "4"
+        right(); down()
+        rule.waitUntil(5_000) { model.seriesView?.episodes?.error?.isNotBlank() == true }
+        fullyVisible()
+        source.failedSeason = ""; ok()
+        rule.waitUntil(5_000) { model.seriesView?.episodes?.rows?.isNotEmpty() == true }
+        assertEquals(SeriesArea.Episodes, model.seriesView?.area)
+        back(); assertEquals(SeriesArea.Tabs, model.seriesView?.area)
+        back(); assertEquals("mine", model.pageKind)
+    }
+
+    @Test fun providerSuppliedNextEpisodeSelectsItsActualSeasonAndRow() {
+        section(Section.Mine); ok()
+        rule.waitUntil(5_000) { model.seriesView?.episodes?.loaded == true }
+        source.suppliedNext = Entry("Provider-selected next", action="play", ref="2:episode-5", seriesId=model.seriesView!!.show.ref, seasonNumber=2, episodeNumber=6, durationMs=2_700_000)
+        down(); key(KeyEvent.KEYCODE_MEDIA_PLAY)
+        rule.waitUntil(5_000) { model.nextEpisodeState == "ready" }
+        change { model.playNextEpisode() }
+        rule.waitUntil(5_000) { model.player?.contentId == "2:episode-5" }
+        assertEquals(1, model.seriesView!!.tab)
+        assertEquals(5, model.seriesView!!.episodes.index)
+        back(); back()
+        assertEquals(SeriesArea.Episodes, model.seriesView?.area)
+        assertEquals("2:episode-5", model.selected()?.ref)
+        fullyVisible()
+    }
+
+    @Test fun episodeArtworkAndDescriptionsSurviveSparseHistoryAndReplayUpdates() {
+        val episode = Entry("Synthetic episode", action="play", ref="fixture-history", seriesId="fixture-series", durationMs=2_700_000,
+            episodeImage="https://images.invalid/episode.jpg", synopsis="The team follows a lead.", metadata=listOf("45m", "Drama"))
+        val shelf = Shelf().apply { profile("fixture-profile") }
+        shelf.importHistory(listOf(AccountViewingRecord(episode, 2_700_000, true, 100)), "fixture-profile")
+        shelf.importHistory(listOf(AccountViewingRecord(episode.copy(episodeImage="", synopsis="", metadata=emptyList()), 2_700_000, true, 101)), "fixture-profile")
+        shelf.note(Entry("Synthetic episode", action="play", ref=episode.ref, durationMs=episode.durationMs), 1_000, false, "seek")
+        val restored = Shelf().apply { load(shelf.toJson()); profile("fixture-profile") }
+        val row = restored.history().single()
+        assertEquals(episode.episodeImage, row.episodeImage)
+        assertEquals(episode.synopsis, row.synopsis)
+        assertEquals(episode.metadata, row.metadata)
+        assertTrue(restored.viewing(episode.ref, episode.durationMs).watchedBefore)
+        val cache = CatalogCache(java.io.File(rule.activity.cacheDir, "synthetic-presentation"))
+        val load = Load("episodes", "fixture-section", "1")
+        cache.write(load, listOf(episode))
+        assertEquals(episode.episodeImage, cache.read(load).single().episodeImage)
+        assertEquals(episode.synopsis, cache.read(load).single().synopsis)
     }
 
     @Test fun searchHeaderGridAndReplacementQueryReturnCorrectly() {
@@ -268,6 +349,11 @@ private class NavigationBrowse : Browse {
     override val previewsEnabled = false
     var failProfiles = false
     var noResults = false
+    val saved = mutableStateOf(false)
+    var heldSeason = ""
+    var failedSeason = ""
+    val season = CompletableDeferred<Unit>()
+    var suppliedNext: Entry? = null
     var holdAccount = false
     var holdPlan = false
     var planStarted = false
@@ -276,20 +362,27 @@ private class NavigationBrowse : Browse {
     override fun hasStoredSession() = true
     override suspend fun restore() = true
     override fun needsProfilePick() = false
-    override fun cached(load: Load): List<Entry> = when(load.kind) {
+    override fun cached(load: Load): List<Entry> {
+      if(load.kind == "episodes" && load.extra == failedSeason && failedSeason.isNotBlank()) return emptyList()
+      return when(load.kind) {
         "search" -> if(load.ref.isBlank()) listOf(Entry("Title", action="query"), Entry("Search", action="submit-search")) else if(noResults) emptyList() else posters()
         "home", "mine", "movies", "group", "related" -> posters()
-        "show" -> (0..23).map { Entry("Season $it", action="season", ref="fixture-series", extra="$it") }
+        "show" -> (1..24).map { Entry("Season $it", "$it episodes", action="season", ref="fixture-section", extra="$it") } + listOf(Entry("About", "Follow the team as they investigate a new lead.", action="none"), Entry("You May Also Like", action="related", ref=load.ref), Entry("Save series to My List", action="save-show", ref=load.ref))
         "profiles", "manage-profiles" -> (0..11).map { Entry("Profile $it", if(it == 0) "Active" else "", action=if(load.kind == "profiles") "profile" else "edit-profile", ref="profile-$it", extra=if(it == 9) "pin" else "") }
-        "episodes", "history", "progress", "guide" -> (0..31).map { Entry("Episode $it", "Synthetic episode", action="play", ref="episode-$it", seriesId="fixture-series", seasonNumber=1, episodeNumber=it+1, durationMs=2_700_000) }
+        "episodes", "history", "progress", "guide" -> (0..31).map { Entry("Episode $it", "Synthetic episode", action="play", ref="${load.extra}:episode-$it", seasonNumber=load.extra.toIntOrNull() ?: 1, episodeNumber=it+1, durationMs=2_700_000, synopsis="The team follows a different lead in episode $it.", metadata=listOf("45m", "Drama")) }
         "channels", "sports" -> (0..31).map { Entry("Channel $it", action="guide", ref="channel-$it") }
         "settings", "account" -> listOf("profiles", "manage-profiles", "subscription", "devices", "help", "history", "diagnostics", "recover", "sign-in", "information").map { Entry(it, "Synthetic action", action=it) } + (0..23).map { Entry("Preference $it", action="none") }
         "subscription", "devices", "help", "diagnostics" -> (0..31).map { Entry("Item $it", "Synthetic information", action="none") }
         else -> emptyList()
+      }
     }
     private fun posters() = (0..41).map { Entry("Series $it", action="show", ref="series-$it") }
     override fun save(load: Load, rows: List<Entry>) {}
-    override suspend fun first(load: Load) = Slice(cached(load), null)
+    override suspend fun first(load: Load): Slice {
+        if(load.kind == "episodes" && load.extra == heldSeason && heldSeason.isNotBlank()) withContext(NonCancellable) { season.await() }
+        if(load.kind == "episodes" && load.extra == failedSeason && failedSeason.isNotBlank()) error("Synthetic episode failure")
+        return Slice(cached(load), null)
+    }
     override suspend fun more(load: Load, cursor: Int) = Slice(emptyList(), null)
     override suspend fun present(kind: String, rows: List<Entry>) = rows
     override suspend fun beginCode() = CodeStart("FIXTURE", 30_000, 90_000)
@@ -300,13 +393,14 @@ private class NavigationBrowse : Browse {
     override suspend fun switchProfile(id: String) {}
     override suspend fun entries(load: Load): List<Entry> { if(failProfiles && load.kind == "profiles") error("Synthetic connection failure"); return cached(load) }
     override suspend fun accountAction(action: String, values: Map<String, String>) { if(holdAccount) withContext(NonCancellable) { account.await() } }
+    override suspend fun nextEpisode(entry: Entry): Entry? = suppliedNext?.takeUnless { it.ref == entry.ref }
     override suspend fun plan(contentId: String, resume: Boolean, live: Boolean, title: String): Plan {
         planStarted = true
         if(holdPlan) withContext(NonCancellable) { plan.await() }
         return Plan("", "", "", contentId, title, 0, false, false)
     }
-    override fun toggleSave(entry: Entry) = false
-    override fun isSaved(ref: String) = false
+    override fun toggleSave(entry: Entry): Boolean { saved.value = !saved.value; return saved.value }
+    override fun isSaved(ref: String) = saved.value
     override fun progressOf(ref: String) = 0L
     override fun diagnostics() = ""
     override fun noteProgress(contentId: String, title: String, image: String, positionMs: Long, finished: Boolean, live: Boolean) {}

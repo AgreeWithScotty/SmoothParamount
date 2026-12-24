@@ -35,6 +35,15 @@ fun runtime(seconds: Int): String {
     return if (hours > 0) "${hours}h ${rest}m" else "${minutes}m"
 }
 
+private fun episodeDate(value: String): String = try {
+    val epoch = value.toLongOrNull()
+    val date = if(epoch != null) {
+        require(value.length in 12..14)
+        Instant.ofEpochMilli(epoch).atZone(ZoneId.systemDefault()).toLocalDate()
+    } else java.time.LocalDate.parse(value.take(10))
+    date.format(DateTimeFormatter.ofPattern("MMM d, yyyy", java.util.Locale.US))
+} catch (_: Exception) { "" }
+
 fun clock(epochMs: Long): String {
     if (epochMs <= 0) return ""
     val zone = Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault())
@@ -101,14 +110,15 @@ private fun thumbnail(row: JSONObject): String {
             val item = set.optJSONObject(i) ?: continue
             val url = item.text("url")
             if (!url.startsWith("https://")) continue
-            if (item.text("assetType") == "Thumbnail") return url
-            if (fallback.isEmpty()) fallback = url
+            val type = item.text("assetType")
+            if(type.equals("Thumbnail", true) || type.equals("Still", true) || type.contains("episode", true)) return url
+            if(type.isBlank() && fallback.isEmpty()) fallback = url
         }
         if (fallback.isNotEmpty()) return fallback
     }
     val direct = row.text("thumbnail")
     if (direct.startsWith("https://")) return direct
-    return artFile(row.optJSONObject("showAssets") ?: row.optJSONObject("movieAssets"))
+    return ""
 }
 
 fun videoEntry(row: JSONObject): Entry? {
@@ -132,12 +142,16 @@ fun videoEntry(row: JSONObject): Entry? {
     val detail = listOf(parts.joinToString(" · "), about).filter { it.isNotBlank() }.joinToString("\n")
     val assets = source.optJSONObject("showAssets") ?: source.optJSONObject("movieAssets") ?: row.optJSONObject("movieAssets")
     val poster = posterUrl(assets)
-    val land = backdropUrl(assets).ifEmpty { thumbnail(source) }
+    val still = thumbnail(source).ifEmpty { thumbnail(row) }
+    val land = backdropUrl(assets).ifEmpty { still }
+    val date = episodeDate(source.text("airDate").ifBlank { source.text("airdate") }.ifBlank { source.text("originalAirDate") })
+    val rating = source.text("rating").ifBlank { source.text("contentRating") }.uppercase(java.util.Locale.ROOT)
+    val metadata = listOf(length, date, rating, genre, year.takeIf { it > 0 && date.isBlank() }?.toString().orEmpty()).filter { it.isNotBlank() }.distinct()
     val live = if (source.optBoolean("isLive") || row.optBoolean("isLive")) "live" else ""
     return Entry(title, detail, poster, "play", id, live, land, logoUrl(assets), source.whole("duration").toLong() * 1000,
         source.text("trailerContentId").ifBlank { row.text("trailerContentId") }, row.text("videoPreviewURL").ifBlank { source.text("videoPreviewURL") },
         seriesId = source.text("showId").ifBlank { source.text("cbsShowId") }.takeUnless { it == "0" || it == "null" }.orEmpty(), seasonNumber = season, episodeNumber = episode,
-        endCreditsMs = chapterTimeMs(source.opt("endCreditsChapterTime")))
+        endCreditsMs = chapterTimeMs(source.opt("endCreditsChapterTime")), episodeImage = still, synopsis = about, metadata = metadata)
 }
 
 /** Provider chapter times can be numeric seconds or a clock string, including fractional seconds. */
@@ -166,7 +180,29 @@ fun showEntry(row: JSONObject): Entry? {
     val title = row.text("title").ifBlank { row.text("showTitle") }.ifBlank { row.text("relatedShowTitle") }.ifBlank { "Series" }
     val about = row.text("about").ifBlank { row.text("relatedShowAboutCopy") }.ifBlank { row.text("category") }
     val assets = row.optJSONObject("showAssets")
-    return Entry(title, about, posterUrl(assets), "show", id, "", backdropUrl(assets), logoUrl(assets), previewRef = row.text("trailerContentId"), previewUrl = row.text("videoPreviewURL"))
+    return Entry(title, about, posterUrl(assets), "show", id, "", backdropUrl(assets), logoUrl(assets), previewRef = row.text("trailerContentId"), previewUrl = row.text("videoPreviewURL"), synopsis = about)
+}
+
+/** Only explicitly typed provider show IDs become native series destinations. */
+fun recommendationShows(page: JSONObject): List<Entry> {
+    val result = page.opt("result")
+    val groups = if(result is JSONArray) (0 until result.length()).mapNotNull { result.optJSONObject(it) }
+        else listOfNotNull(result as? JSONObject)
+    val items = ArrayList<Entry>()
+    for(group in groups) {
+        val rows = group.optJSONArray("data") ?: continue
+        for(index in 0 until rows.length()) {
+            val row = rows.optJSONObject(index) ?: continue
+            if(row.text("__typename") != "ShowCarouselItem" && !row.text("contentType").equals("show", true)) continue
+            val id = row.text("id")
+            val title = row.text("showTitle").ifBlank { row.text("title") }
+            if(!safeId.matches(id) || title.isBlank()) continue
+            val image = row.text("poster").ifBlank { row.text("thumb") }.takeIf { it.startsWith("https://") }.orEmpty()
+            val backdrop = row.text("hero").ifBlank { row.text("thumbLandscape") }.takeIf { it.startsWith("https://") }.orEmpty()
+            items += Entry(title, row.text("description"), image, "show", id, backdrop=backdrop, logo=row.text("logo"), synopsis=row.text("description"))
+        }
+    }
+    return items.distinctBy { it.ref }
 }
 
 fun genres(json: JSONObject): List<Entry> {
