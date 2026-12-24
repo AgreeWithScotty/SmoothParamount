@@ -32,8 +32,8 @@ import com.scotty.paramounttv.catalog.validateParentPin
 import com.scotty.paramounttv.catalog.accountHistory
 import com.scotty.paramounttv.catalog.accountContinueWatching
 import com.scotty.paramounttv.catalog.accountNextEpisode
+import com.scotty.paramounttv.catalog.viewingMetadata
 import java.io.File
-import org.json.JSONArray
 import org.json.JSONObject
 
 interface Browse {
@@ -77,6 +77,7 @@ interface Browse {
     fun playbackEntry(entry: Entry): Entry = entry
     suspend fun syncAccountViewing(force: Boolean = false) {}
     suspend fun nextEpisode(entry: Entry): Entry? = null
+    suspend fun markWatched(entry: Entry) {}
     val accountViewingNotice: String get() = ""
     val accountViewingRevision: Int get() = 0
     fun checkpoint(plan: Plan, positionMs: Long, durationMs: Long, finished: Boolean, reason: String) {
@@ -117,6 +118,10 @@ class AndroidBrowse(context: Context) : Browse {
     private val historyLock = Any()
     private val seriesHistoryAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private var accountHistoryAt = 0L
+    private val sessionLock = Any()
+    private var shelfLoaded = false
+    private var restoreAttemptAt = 0L
+    private val completionInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     override var accountViewingNotice by mutableStateOf("")
         private set
     override var accountViewingRevision by androidx.compose.runtime.mutableIntStateOf(0)
@@ -149,22 +154,29 @@ class AndroidBrowse(context: Context) : Browse {
         if (action !in setOf("recover", "devices-email", "unlock-playback")) { syncProfile(); cache.clear(); persist() }
     }
 
-    override fun hasStoredSession(): Boolean {
-        val saved = try { store.read() } catch (_: Exception) { null } ?: return false
+    override fun hasStoredSession(): Boolean = synchronized(sessionLock) {
+        val saved = try { store.read() } catch (_: Exception) { null } ?: return@synchronized false
         savedProfileName = saved.optString("profile_name")
-        val cookies = saved.optJSONArray("cookies") ?: return false
-        return cookies.length() > 0
+        val cookies = saved.optJSONArray("cookies") ?: return@synchronized false
+        if(cookies.length() == 0) return@synchronized false
+        if(!shelfLoaded) {
+            saved.optJSONObject("shelf")?.let { shelf.load(it) }
+            shelf.profile(saved.optString("active_profile").ifBlank { "device" })
+            saved.optString("device").takeIf { it.isNotBlank() }?.let { client.deviceId = it }
+            client.importCookies(cookies)
+            shelfLoaded = true
+        }
+        true
     }
 
-    override suspend fun restore(): Boolean = io {
-        val saved = try { store.read() } catch (_: Exception) { null } ?: return@io false
-        val device = saved.optString("device")
-        if (device.isNotEmpty()) client.deviceId = device
-        saved.optJSONObject("shelf")?.let { shelf.load(it) }
-        val cookies = saved.optJSONArray("cookies") ?: return@io false
-        if (cookies.length() == 0) return@io false
+    override suspend fun restore(): Boolean = io { restoreSession() }
+    private fun restoreSession(force: Boolean = false): Boolean = synchronized(sessionLock) {
+        if(client.signedIn) return@synchronized true
+        if(!hasStoredSession()) return@synchronized false
+        val now = System.currentTimeMillis()
+        if(!force && now - restoreAttemptAt < 15_000) return@synchronized true
+        restoreAttemptAt = now
         try {
-            client.importCookies(cookies)
             client.bootstrap()
             client.verify()
             syncProfile()
@@ -175,12 +187,17 @@ class AndroidBrowse(context: Context) : Browse {
             if (dropped) {
                 savedProfileName = ""
                 client.clearAccount()
+                shelf.profile("device")
                 persist()
                 false
             } else {
+                accountViewingNotice = "Connection unavailable. Showing saved viewing history; account sync will retry."
+                client.playbackEvent("account_restore", error.code)
                 true
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            accountViewingNotice = "Connection unavailable. Showing saved viewing history; account sync will retry."
+            client.playbackEvent("account_restore", error.javaClass.simpleName)
             true
         }
     }
@@ -189,6 +206,7 @@ class AndroidBrowse(context: Context) : Browse {
     override fun cached(load: Load): List<Entry> = when (load.kind) {
         "mine" -> shelf.mine()
         "progress" -> shelf.watching()
+        "history" -> shelf.history()
         "show" -> seasonsFirst(cache.read(load))
         else -> if (load.kind in privateScreens) emptyList() else cache.read(load)
     }
@@ -221,7 +239,6 @@ class AndroidBrowse(context: Context) : Browse {
 
     override suspend fun preload() {
         syncAccountViewing()
-        retryCompletedProgress()
         val profile = client.account?.optJSONObject("activeProfile")?.optString("id")
         kotlinx.coroutines.supervisorScope {
             listOf("groups", "genres", "collections", "channels", "sports", "mine", "progress", "search", "settings").map { kind ->
@@ -238,10 +255,21 @@ class AndroidBrowse(context: Context) : Browse {
     override fun seriesCurrent(entry: Entry): Entry? { revision; return if (entry.action == "show") shelf.seriesCurrent(entry.ref) else null }
     override fun playbackEntry(entry: Entry): Entry = shelf.enrich(entry)
     override suspend fun nextEpisode(entry: Entry): Entry? = io { client.accountNextEpisode(entry) }
-    override suspend fun syncAccountViewing(force: Boolean) = io { syncAccountHistory(force) }
+    override suspend fun markWatched(entry: Entry) = io {
+        val actual = client.viewingMetadata(shelf.enrich(entry))
+        if(actual.durationMs <= 0) throw ApiException("mark_watched", "RUNTIME_NOT_RETURNED", 0)
+        checkpoint(Plan("", "", "", actual.ref, actual.title, actual.durationMs, false, false,
+            image = actual.image, durationMs = actual.durationMs, seriesId = actual.seriesId,
+            seasonNumber = actual.seasonNumber, episodeNumber = actual.episodeNumber, endCreditsMs = actual.endCreditsMs),
+            actual.durationMs, actual.durationMs, true, "mark_watched")
+    }
+    override suspend fun syncAccountViewing(force: Boolean) = io {
+        if(force) { refreshed.clear(); seriesHistoryAt.clear() }
+        syncAccountHistory(force)
+    }
 
     private fun syncAccountHistory(force: Boolean = false) {
-        if (!client.signedIn) return
+        if (!client.signedIn && (!restoreSession(force) || !client.signedIn)) return
         val profile = shelf.profileKey()
         synchronized(historyLock) {
             if (!force && System.currentTimeMillis() - accountHistoryAt < 60_000) return
@@ -260,7 +288,9 @@ class AndroidBrowse(context: Context) : Browse {
             accountHistoryAt = System.currentTimeMillis()
             accountViewingNotice = if (failures.isEmpty()) "" else "Paramount+ could not refresh ${failures.joinToString(" and ")}. Your saved account data remains available."
             persist(); revision++
+            client.playbackEvent("account_viewing_resolved", shelf.viewingSummary())
             accountViewingRevision++
+            if(failures.isEmpty()) retryCompletedProgress()
         }
     }
 
@@ -399,7 +429,7 @@ class AndroidBrowse(context: Context) : Browse {
         persist()
     }
 
-    override suspend fun signOut() = io {
+    override suspend fun signOut() = io { synchronized(sessionLock) {
         libraryWorker?.cancel(); client.cancel(includeAccount = true)
         client.clearAccount()
         shelf.clear()
@@ -407,7 +437,7 @@ class AndroidBrowse(context: Context) : Browse {
         savedProfileName = ""
         cache.clear()
         persist()
-    }
+    } }
 
     override suspend fun switchProfile(id: String) = io {
         client.switchProfile(id)
@@ -466,7 +496,10 @@ class AndroidBrowse(context: Context) : Browse {
         val entries = shelf.pendingCompletions()
         if(entries.isNotEmpty()) client.playbackEvent("completion_retry", "queued=${entries.size}")
         entries.forEach { entry ->
+            val key = "$shelfProfile:${entry.ref}"
+            if(!completionInFlight.add(key)) return@forEach
             client.beacon(entry.ref, entry.durationMs, true, entry.seriesId) { confirmed ->
+                completionInFlight.remove(key)
                 background.launch {
                     if(client.account?.optJSONObject("activeProfile")?.optString("id") != profile) return@launch
                     if(confirmed) { shelf.acknowledgeProgress(entry.ref, entry.durationMs, shelfProfile); persist(); syncAccountViewing(true) }
@@ -486,7 +519,10 @@ class AndroidBrowse(context: Context) : Browse {
         client.playbackEvent("progress_local", "event=$reason position_ms=$position duration_ms=$duration finished=$finished")
         val profile = client.account?.optJSONObject("activeProfile")?.optString("id")
         val shelfProfile = shelf.profileKey()
+        val completionKey = "$shelfProfile:${plan.contentId}"
+        if(finished && !completionInFlight.add(completionKey)) return
         if(client.signedIn && (position > 0 || reason == "start")) client.beacon(plan.contentId, position, finished, plan.seriesId) { confirmed ->
+            if(finished) completionInFlight.remove(completionKey)
             background.launch { if(client.account?.optJSONObject("activeProfile")?.optString("id") == profile) {
                 if(confirmed) {
                     shelf.acknowledgeProgress(plan.contentId, position, shelfProfile); persist()
@@ -497,6 +533,7 @@ class AndroidBrowse(context: Context) : Browse {
                 revision++
             } }
         }
+        else if(finished) completionInFlight.remove(completionKey)
     }
 
     private fun progress(): List<Entry> {
@@ -586,9 +623,9 @@ class AndroidBrowse(context: Context) : Browse {
     @Synchronized private fun persist() {
         val body = JSONObject()
             .put("device", client.deviceId)
-            .put("cookies", if (client.signedIn) client.exportCookies() else JSONArray())
+            .put("cookies", client.exportCookies())
             .put("shelf", shelf.toJson())
-            .put("profile_name", client.profileName)
+            .put("profile_name", client.profileName.ifBlank { savedProfileName })
             .put("active_profile", shelf.profileKey())
         store.write(body)
     }

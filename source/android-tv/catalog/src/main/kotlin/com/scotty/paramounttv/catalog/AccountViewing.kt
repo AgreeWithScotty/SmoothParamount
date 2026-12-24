@@ -12,13 +12,14 @@ fun ParamountClient.accountHistory(showId: String = ""): List<AccountViewingReco
         val model = row.optJSONObject("canModel")
         val id = row.text("contentId").ifBlank { model?.text("contentId").orEmpty() }
         safeToken(id)
-        val entry = videoEntry(model ?: JSONObject().put("contentId", id).put("title", row.text("contentTitle")))
+        val parsed = videoEntry(model ?: JSONObject().put("contentId", id).put("title", row.text("contentTitle")))
             ?: throw ApiException("account_history", "HISTORY_CONTENT_NOT_RECOGNIZED", 0)
+        val entry = viewingMetadata(parsed)
         if (entry.ref != id) throw ApiException("account_history", "HISTORY_CONTENT_MISMATCH", 0)
         result += AccountViewingRecord(entry.copy(seriesId = entry.seriesId.ifBlank { showId }), seconds(row, "medTime"),
             watchFlag(row, "hasWatched"), accountTimestamp(row.optLong("timestamp")))
     }
-    playbackEvent("account_history_import", "records=${result.size} watched=${result.count { it.watched == true }} with_series=${result.count { it.entry.seriesId.isNotBlank() }} with_time=${result.count { it.timestampMs > 0 }}")
+    playbackEvent("account_history_import", "records=${result.size} watched=${result.count { it.watched == true }} full_runtime=${result.count { it.entry.durationMs > 0 && (it.positionMs ?: 0) >= it.entry.durationMs }} with_runtime=${result.count { it.entry.durationMs > 0 }} with_series=${result.count { it.entry.seriesId.isNotBlank() }} with_time=${result.count { it.timestampMs > 0 }}")
     return result
 }
 
@@ -27,7 +28,7 @@ fun ParamountClient.accountContinueWatching(): List<AccountContinueWatching> {
     val result = ArrayList<AccountContinueWatching>()
     for (row in rows) {
         val model = row.optJSONObject("currentEpisodeCANModel") ?: throw ApiException("account_continue", "CURRENT_EPISODE_NOT_RETURNED", 0)
-        val current = videoEntry(model) ?: throw ApiException("account_continue", "CURRENT_EPISODE_NOT_RECOGNIZED", 0)
+        val current = videoEntry(model)?.let { viewingMetadata(it) } ?: throw ApiException("account_continue", "CURRENT_EPISODE_NOT_RECOGNIZED", 0)
         val series = current.seriesId.ifBlank { row.text("showId").takeUnless { it == "0" || it == "null" }.orEmpty() }
         val suppliedNext = row.optJSONObject("nextEpisodeCANModel")?.let { videoEntry(it) }
         if (suppliedNext != null && series.isNotBlank() && suppliedNext.seriesId.isNotBlank() && suppliedNext.seriesId != series)
@@ -40,6 +41,24 @@ fun ParamountClient.accountContinueWatching(): List<AccountContinueWatching> {
     }
     playbackEvent("account_continue_import", "records=${result.size} finished=${result.count { it.finished == true }} supplied_next=${result.count { it.next != null }} with_time=${result.count { it.current.timestampMs > 0 }}")
     return result
+}
+
+/** Some history rows contain only an ID/title. Resolve the actual runtime, never a guessed length. */
+fun ParamountClient.viewingMetadata(entry: Entry): Entry {
+    if(entry.durationMs > 0) { historyMetadata[entry.ref] = entry; return entry }
+    historyMetadata[entry.ref]?.let { return it }
+    return try {
+        val body = accountViewingRead("/v2.0/androidphone/video/cid/${safeToken(entry.ref)}.json", "account_history_metadata")
+        val rows = body.optJSONArray("itemList") ?: throw ApiException("account_history_metadata", "METADATA_NOT_RETURNED", 0)
+        val actual = (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.let(::videoEntry) }.firstOrNull { it.ref == entry.ref }
+            ?: throw ApiException("account_history_metadata", "METADATA_CONTENT_MISMATCH", 0)
+        actual.copy(title = actual.title.takeUnless { it == "Program" } ?: entry.title,
+            seriesId = actual.seriesId.ifBlank { entry.seriesId }, image = actual.image.ifBlank { entry.image })
+            .also { if(it.durationMs > 0) historyMetadata[it.ref] = it }
+    } catch(error: Exception) {
+        playbackEvent("account_history_metadata", (error as? ApiException)?.code ?: error.javaClass.simpleName)
+        entry
+    }
 }
 
 private fun ParamountClient.accountViewingPages(path: String, stage: String, arrays: List<String>, totalKey: String): List<JSONObject> {

@@ -131,11 +131,11 @@ private fun linearKind(kind: String) = kind in setOf("settings", "account", "dia
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TvApp(browse: Browse) {
+fun TvApp(browse: Browse, openHistory: Boolean = false) {
     val context = LocalContext.current
     artDir = context.cacheDir.resolve("stills").apply { mkdirs() }
     val scope = rememberCoroutineScope()
-    val model = remember { AppModel(browse, scope, { (context as? android.app.Activity)?.finish() }).also { it.prime() } }
+    val model = remember { AppModel(browse, scope, { (context as? android.app.Activity)?.finish() }).also { it.prime(openHistory) } }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, browse) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -143,6 +143,12 @@ fun TvApp(browse: Browse) {
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(browse, lifecycle, model.gate) {
+        if(model.gate == Gate.App) while(true) {
+            kotlinx.coroutines.delay(30_000)
+            if(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) browse.syncAccountViewing()
+        }
     }
     ReportActions(model)
     LaunchedEffect(Unit) { browse.playbackEvent("ui_design", "discovery_v2"); model.start() }
@@ -479,7 +485,7 @@ private fun Details(model: AppModel) {
                     val action = actions[index]
                     val selected = model.inspector == index
                     val label = if(action == "Open" && entry.action == "show") "Browse seasons" else action
-                    BrandedAction(label, selected, if(action.contains("My List")) "save" else if(action == "Cancel") "back" else if(action == "Open") "tv" else "play",
+                    BrandedAction(label, selected, if(action == "Mark watched") "check" else if(action.contains("My List")) "save" else if(action == "Cancel") "back" else if(action == "Open") "tv" else "play",
                         Modifier.testTag(if(selected) "selected-row" else "detail-$index"), onClick = { model.chooseInspector(index) })
                 }
             }

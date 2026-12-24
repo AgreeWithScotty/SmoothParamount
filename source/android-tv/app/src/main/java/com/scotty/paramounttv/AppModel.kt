@@ -137,14 +137,15 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
     }
 
     /** Called before the first frame. A stored session opens Home with the last cached rows. */
-    fun prime() {
+    fun prime(openHistory: Boolean = false) {
         if (!browse.hasStoredSession()) return
         gate = Gate.App
         pane = Pane.List
-        spine = Section.Home.ordinal
+        spine = if(openHistory) Section.Settings.ordinal else Section.Home.ordinal
         stack.clear()
-        stack.add(Frame(Section.Home.load, Section.Home.label))
-        val saved = browse.cached(Section.Home.load)
+        val initial = if(openHistory) Load("history") else Section.Home.load
+        stack.add(Frame(initial, if(openHistory) "Viewing history" else Section.Home.label))
+        val saved = browse.cached(initial)
         if (saved.isNotEmpty()) rows = saved
     }
 
@@ -278,6 +279,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             if (entry.action != "guide" && entry.extra != "live" && resume) names.add("Resume")
             names.add(if (entry.extra == "live" || entry.action == "guide") "Watch live" else if (completed) "Play again" else if (resume || resumeFailures[id] == true) "Start over" else "Play")
             if (resumeFailures[id] == true) names.add("Retry progress")
+            if(entry.action == "play" && entry.extra != "live" && !completed) names.add("Mark watched")
             names.add(if (browse.isSaved(libraryId)) "Remove from My List" else "Add to My List")
         }
         if (entry.action in OPENS) names.add("Open")
@@ -593,6 +595,14 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
                 play(it.ref, false, it.title, resume = true, source = it)
             }
             "Retry progress" -> openDetails()
+            "Mark watched" -> scope.launch {
+                try {
+                    browse.markWatched(episodeContext(entry))
+                    status = "Marked watched"
+                    inspector = inspector.coerceAtMost((actionsFor(entry).size - 1).coerceAtLeast(0))
+                } catch(error: CancellationException) { throw error }
+                catch(error: Exception) { status = "Could not mark watched. Refresh the episode and try again." }
+            }
             "Remove from Paramount+ My List", "Save to Paramount+ My List", "Update Paramount+ My List", "Remove series from Paramount+ My List", "Save series to Paramount+ My List", "Update series in Paramount+ My List" -> save(entry, true)
             "Save", "Remove", "Save on this TV", "Remove from this TV", "Add to My List", "Remove from My List" -> {
                 val target = if (entry.action == "guide") entry.copy(action = "play", ref = entry.extra, extra = "live", title = entry.title)

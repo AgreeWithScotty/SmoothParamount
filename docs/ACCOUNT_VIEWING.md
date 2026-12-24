@@ -39,3 +39,15 @@ History uses the profile selected in the authenticated native session, matching 
 Background account imports now refresh visible History and In Progress screens while preserving the selected content ID. Scalar resume-position reads preserve an explicit provider completion flag instead of reclassifying a completed episode as a rewatch based only on its position.
 
 Successful HTTP and import counts establish the read path, not that every other player uploaded its progress. A Kodi watched mark may be local; another add-on must send progress to the same Paramount account/profile before this app can import it. Missing upstream watched flags are never invented. Private live-account observations are excluded from the repository and packages.
+
+## Watched-state correction — 0.12.1
+
+The app now treats progress read from the account at or beyond that exact video's provider-supplied full runtime as completion evidence. A zero or partial scalar progress value never establishes unwatched state. ID-only history records are enriched from `/v2.0/androidphone/video/cid/{contentId}.json`; the returned content ID must match. Metadata is cached for the client session. No percentage, near-end time allowance, inferred earlier episodes or invented runtime is used.
+
+Lifetime watched evidence is retained independently of the current playback cursor. False/missing flags, equal-timestamp Keep Watching responses and scalar refreshes cannot erase an earlier watched viewing. A genuinely newer partial playback may be shown as a rewatch, retaining its watched badge. Completed current episodes are removed from In Progress; only a supplied native next episode can replace them. Refresh clears visible-progress and series throttles so it requests fresh account state.
+
+Episode details also offer Mark watched. This explicit user action saves completion for the selected content ID/profile, uses its actual runtime, persists the local mark before account I/O, and queues the existing completion uploader. It does not mark other episodes. Completion confirmation accepts an explicit native flag or full-runtime read-back; failure of one native history endpoint no longer prevents checking another.
+
+The native activity accepts the explicit `com.agreewithscotty.smoothparamount.VIEW_HISTORY` action to open the signed-in history screen directly. This starts no playback or preview and exposes no credentials. Aggregate `account_viewing_resolved` diagnostics distinguish retained watched records, completed playbacks, in-progress records and unknown records.
+
+The encrypted saved shelf is now restored under its saved active-profile key before any network request. A temporary DNS/connection failure cannot switch labels to the empty device shelf. Stored cookies and profile identity survive offline local saves, without being treated as authenticated proof. Session verification retries during foreground use and on resume; explicit history refresh bypasses retry throttles. Successful history refresh retries pending genuine local completions, with per-content in-flight deduplication. Sign-out and explicit authentication rejection still clear the session.

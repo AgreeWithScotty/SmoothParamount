@@ -1,0 +1,28 @@
+{
+  "date": "2026-12-24",
+  "version": "0.12.1-watched",
+  "version_code": 21,
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "build_task": ":app:assembleRelease",
+  "signing_certificate_sha256": "a3e97e6e82c6bd02001e76c7870621deae54618f5a504cb5ee44e085ee969bf8",
+  "checksums": {
+    "SmoothParamount-0.12.1-watched.apk": "dac4d917788537f9cedb351127b99cf57f2bb3e57fe9ce5ee2a6ce1f390f74af",
+    "SmoothParamount-0.12.1-watched-source.zip": "d2e6bdcc2b85264a10526d7839c3ed94014f42f9d9e398b7e5fc3e2db09795ca"
+  },
+  "upload_branches": [
+    "main",
+    "testing"
+  ],
+  "changes": [
+    "restore saved active-profile history before network access and preserve offline session cookies",
+    "retry session recovery during foreground use and pending completions after successful account refresh",
+    "retain lifetime watched evidence across position and current-episode refreshes",
+    "recognize account progress at the exact provider-supplied full runtime",
+    "resolve missing history runtime from matching video metadata",
+    "exclude completed current episodes from In Progress",
+    "clear series and position throttles on explicit history refresh",
+    "explicit Mark watched action saves locally and queues profile-scoped completion sync",
+    "native history shortcut starts no playback"
+  ],
+  "verification_scope": "Signed native Android TV build. Watched labels use explicit account flags, actual full-runtime progress or explicit local completion. No episodes are inferred from series order."
+}

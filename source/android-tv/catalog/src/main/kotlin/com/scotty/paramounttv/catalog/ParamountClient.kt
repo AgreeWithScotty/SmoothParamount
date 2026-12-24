@@ -27,6 +27,7 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
     private val dmaTokens = HashMap<String, String>()
     private val connections = Collections.synchronizedSet(HashSet<HttpURLConnection>())
     private val connectionStages = java.util.concurrent.ConcurrentHashMap<HttpURLConnection, String>()
+    internal val historyMetadata = java.util.concurrent.ConcurrentHashMap<String, Entry>()
     var deviceId: String = randomDevice()
     var locale: String = "en-us"
     @Volatile var account: JSONObject? = null
@@ -37,7 +38,7 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
     val profileName: String get() = account?.optJSONObject("activeProfile")?.text("name") ?: ""
 
     fun cancel(includeAccount: Boolean = false) {
-        val protected = setOf("configuration", "account_status", "activation_code", "activation_status", "account_login", "profile_switch", "profile_refresh", "profile_pin", "progress_sync", "progress_confirm_read", "account_history", "account_continue", "account_next")
+        val protected = setOf("configuration", "account_status", "activation_code", "activation_status", "account_login", "profile_switch", "profile_refresh", "profile_pin", "progress_sync", "progress_confirm_read", "account_history", "account_history_metadata", "account_continue", "account_next")
         val open = synchronized(connections) {
             connections.filter { includeAccount || connectionStages[it] !in protected }.also { connections.removeAll(it.toSet()) }
         }
@@ -52,6 +53,7 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
         liveFallbacks.clear()
         dmaTokens.clear()
         watchListKeys.clear()
+        historyMetadata.clear()
         verifiedAt = 0L
     }
 
@@ -564,8 +566,8 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
     }
 
     fun beacon(contentId: String, positionMs: Long, completed: Boolean = false, seriesId: String = "", onResult: (Boolean) -> Unit = {}) {
-        val profile = account?.optJSONObject("activeProfile") ?: return
-        if (positionMs < 0) return
+        val profile = account?.optJSONObject("activeProfile") ?: run { onResult(false); return }
+        if (positionMs < 0) { onResult(false); return }
         val profileId = profile.text("id")
         val query = linkedMapOf(
             "contentid" to contentId, "userid" to profile.text("userId"),
@@ -583,13 +585,25 @@ class ParamountClient(private val userAgent: String, private val enqueueProgress
                     note("progress_confirm", "profile_changed_ignored", 0); onResult(false); return@enqueueProgress
                 }
                 if(completed) {
-                    // A nearby resume position proves a position write, not a watched/completion write.
+                    // Read completion evidence, not a proximity tolerance around the submitted time.
                     var confirmed = false
                     for(attempt in 1..3) {
                         if(account?.optJSONObject("activeProfile")?.text("id") != profileId) break
-                        val history = accountHistory(seriesId)
-                        confirmed = history.any { it.entry.ref == contentId && it.watched == true }
-                        if(!confirmed) confirmed = accountContinueWatching().any { it.current.entry.ref == contentId && it.finished == true }
+                        val history = runCatching { accountHistory(seriesId) }.onFailure {
+                            note("completion_history_read", (it as? ApiException)?.code ?: it.javaClass.simpleName, (it as? ApiException)?.http ?: 0)
+                        }.getOrDefault(emptyList())
+                        confirmed = history.any { it.entry.ref == contentId && (it.watched == true ||
+                            it.entry.durationMs > 0 && (it.positionMs ?: 0L) >= it.entry.durationMs) }
+                        if(!confirmed) confirmed = runCatching { accountContinueWatching().any {
+                            it.current.entry.ref == contentId && (it.finished == true ||
+                                it.current.entry.durationMs > 0 && (it.current.positionMs ?: 0L) >= it.current.entry.durationMs)
+                        } }.onFailure {
+                            note("completion_continue_read", (it as? ApiException)?.code ?: it.javaClass.simpleName, (it as? ApiException)?.http ?: 0)
+                        }.getOrDefault(false)
+                        if(!confirmed) {
+                            val actual = viewingMetadata(Entry("Program", action = "play", ref = contentId))
+                            if(actual.durationMs > 0) confirmed = resumePosition(contentId, "progress_confirm_read") >= actual.durationMs
+                        }
                         note("completion_confirm", "attempt=$attempt watched=$confirmed", 200)
                         if(confirmed) break
                         if(attempt < 3) Thread.sleep(attempt * 500L)
