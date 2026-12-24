@@ -114,16 +114,11 @@ private fun Spotlight(model: AppModel, entry: Entry?, focused: Boolean, height: 
         val current = model.browse.seriesCurrent(entry)
         if(current != null) Type("Continue · S${current.seasonNumber} E${current.episodeNumber} · ${model.browse.viewing(current).shortLabel}", small.copy(color = TvPalette.Cyan, fontSize = 12.sp), Modifier.padding(top = 7.dp), maxLines = 1)
         else if(entry.action == "play") Type(model.browse.viewing(entry).badge.ifBlank { "Watch status unavailable" }, small.copy(color = TvPalette.Cyan, fontSize = 12.sp), Modifier.padding(top = 7.dp), maxLines = 1)
-        if(height > 105.dp) {
-            Row(Modifier.padding(top = if(height > 180.dp) 16.dp else 10.dp).widthIn(min = 135.dp).height(37.dp)
-                .background(if(focused) white else Color(0xB51B2C43), RoundedCornerShape(5.dp))
-                .border(1.dp, if(focused) TvPalette.Cyan else Color(0xFF617389), RoundedCornerShape(5.dp))
-                .focusProperties { canFocus = false }.clickable { model.chooseDiscovery(model.listIndex, model.discoveryColumn, true) }
-                .testTag(if(focused) "selected-row" else "feature-action").semantics { selected = focused }
-                .padding(horizontal = 15.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Glyph(if(show) "play" else "arrow", if(focused) ink else white, 15.dp)
-                Type(if(show) "View details" else "Explore collection", heading.copy(fontSize = 14.sp, color = if(focused) ink else white))
-            }
+        if(height > 180.dp || focused) {
+            BrandedAction(if(entry.action == "show") "Browse seasons" else if(show) "View details" else "Explore collection", focused,
+                if(entry.action == "show") "tv" else if(show) "play" else "arrow",
+                Modifier.padding(top = if(height > 180.dp) 16.dp else 10.dp).testTag(if(focused) "selected-row" else "feature-action"),
+                onClick = { model.chooseDiscovery(model.listIndex, model.discoveryColumn, true) })
         }
     }
 }

@@ -474,17 +474,13 @@ private fun Details(model: AppModel) {
                 Type("${if(model.browse.viewing(current).completed) "Last watched" else "Continue"} · ${episodeLabel(current)}", meta.copy(fontSize = 14.sp, color = TvPalette.Cyan), Modifier.padding(top = 14.dp), maxLines = 1)
                 Type(model.browse.viewing(current).label, meta.copy(fontSize = 12.sp, color = Muted), Modifier.padding(top = 5.dp))
             } else if(mark.label.isNotBlank()) Type(mark.label, meta.copy(fontSize = 13.sp, color = TvPalette.Cyan), Modifier.padding(top = 12.dp))
-            LazyRow(state = actionScroll, modifier = Modifier.fillMaxWidth().padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 12.dp)) {
+            LazyRow(state = actionScroll, modifier = Modifier.fillMaxWidth().padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 12.dp, top = 4.dp, bottom = 4.dp)) {
                 items(actions.size) { index ->
                     val action = actions[index]
                     val selected = model.inspector == index
-                    val label = if(action == "Open" && entry.action == "show") "Browse episodes" else action
-                    Row(Modifier.height(48.dp).background(if(selected) Paper else Color(0xBD1A2A40), RoundedCornerShape(6.dp)).border(1.dp, if(selected) TvPalette.Cyan else Color(0xFF586C87), RoundedCornerShape(6.dp))
-                        .focusProperties { canFocus = false }.clickable { model.chooseInspector(index) }.padding(horizontal = 18.dp).testTag(if(selected) "selected-row" else "detail-$index").semantics { this.selected = selected },
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Glyph(if(action.contains("My List")) "save" else if(action == "Cancel") "back" else "play", if(selected) Ink else Paper, 17.dp)
-                        Type(label, tileType.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if(selected) Ink else Paper))
-                    }
+                    val label = if(action == "Open" && entry.action == "show") "Browse seasons" else action
+                    BrandedAction(label, selected, if(action.contains("My List")) "save" else if(action == "Cancel") "back" else if(action == "Open") "tv" else "play",
+                        Modifier.testTag(if(selected) "selected-row" else "detail-$index"), onClick = { model.chooseInspector(index) })
                 }
             }
             if(model.status.isNotBlank()) Type(model.status, meta.copy(fontSize = 12.sp, color = Muted), Modifier.padding(top = 12.dp))
@@ -630,7 +626,7 @@ private fun CatalogCard(model: AppModel, index: Int, height: Dp) {
     val selected = model.pane == Pane.List && model.listIndex == index
     val image = entry.backdrop.ifBlank { entry.image }
     val shape = RoundedCornerShape(8.dp)
-    val category = entry.action in setOf("home", "group", "movies", "collection", "hub", "season")
+    val category = entry.action in setOf("home", "group", "movies", "collection", "hub", "season", "episodes")
     val savedId = if(entry.episodeNumber > 0 && entry.seriesId.isNotBlank()) entry.seriesId else entry.ref
     val saved = model.browse.isSaved(savedId)
     val current = model.browse.seriesCurrent(entry)
@@ -647,7 +643,10 @@ private fun CatalogCard(model: AppModel, index: Int, height: Dp) {
                 else Glyph(if(entry.action == "retry") "retry" else if(category) "grid" else if(entry.action == "signin") "lock" else "play", Color(0xFF7198C6), 30.dp, Modifier.align(Alignment.Center))
                 if(category) {
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.3f to Color.Transparent, 1f to Color(0xF0050B14))))
-                    Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(9.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if(entry.action in setOf("season", "episodes")) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(6.dp)) {
+                        if(entry.detail.isNotBlank()) Type(entry.detail, meta.copy(fontSize = 10.sp, color = Muted), Modifier.padding(bottom = 4.dp), maxLines = 1)
+                        BrandedAction(entry.title, selected, "tv", Modifier.fillMaxWidth(), compact = true, onClick = { model.chooseRow(index) })
+                    } else Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(9.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Type(entry.title, tileType.copy(fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold), Modifier.weight(1f), maxLines = 2)
                     }
                 }
@@ -694,15 +693,7 @@ private fun RemoteChoice(label: String, focused: Boolean, modifier: Modifier = M
         label.contains("Retry") || label.contains("Check") -> "retry"
         else -> "arrow"
     }
-    val color = if(focused) Ink else Paper
-    Row(modifier.bringIntoViewRequester(reveal).fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 43.dp)
-        .background(if(focused) Paper else Color(0x661C2D45), RoundedCornerShape(8.dp))
-        .border(if(focused) 1.5.dp else 1.dp, if(focused) Accent else Color(0xFF2A3B54), RoundedCornerShape(8.dp))
-        .padding(horizontal = 13.dp, vertical = 10.dp).semantics { selected = focused },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Glyph(icon, color, 17.dp)
-        Type(label, tileType.copy(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = if(focused) FontWeight.Bold else FontWeight.Medium, color = color), Modifier.weight(1f), maxLines = 2)
-    }
+    BrandedAction(label, focused, icon, modifier.bringIntoViewRequester(reveal).fillMaxWidth().padding(vertical = 3.dp))
 }
 
 internal fun episodeLabel(entry: com.scotty.paramounttv.catalog.Entry): String =

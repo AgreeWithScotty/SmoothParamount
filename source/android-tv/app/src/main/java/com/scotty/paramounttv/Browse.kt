@@ -189,6 +189,7 @@ class AndroidBrowse(context: Context) : Browse {
     override fun cached(load: Load): List<Entry> = when (load.kind) {
         "mine" -> shelf.mine()
         "progress" -> shelf.watching()
+        "show" -> seasonsFirst(cache.read(load))
         else -> if (load.kind in privateScreens) emptyList() else cache.read(load)
     }
     override fun save(load: Load, rows: List<Entry>) { if (load.kind !in privateScreens) cache.write(load, rows) }
@@ -208,11 +209,13 @@ class AndroidBrowse(context: Context) : Browse {
                 syncSeriesHistory(load.ref)
                 val page = client.firstSlice(load)
                 val show = page.items.firstOrNull()
-                Slice(page.items + Entry(if (shelf.isSaved(load.ref)) "Remove series from My List" else "Save series to My List", "", show?.image.orEmpty(), "save-show", load.ref), page.next)
+                Slice(seasonsFirst(page.items) + Entry(if (shelf.isSaved(load.ref)) "Remove series from My List" else "Save series to My List", "", show?.image.orEmpty(), "save-show", load.ref), page.next)
             }
             else -> if (load.kind == "home-open" && load.ref.contains("keepwatching", true)) Slice(progress(), null) else client.firstSlice(load)
         }
     }
+    private fun seasonsFirst(rows: List<Entry>): List<Entry> = rows.filter { it.action in setOf("season", "episodes") } + rows.filter { it.action !in setOf("season", "episodes") }
+
     override suspend fun more(load: Load, cursor: Int): Slice = io { client.moreSlice(load, cursor) }
     override suspend fun present(kind: String, rows: List<Entry>): List<Entry> = io { client.present(kind, rows) }.map { it.copy(viewing = shelf.viewing(it.ref, it.durationMs)) }
 
@@ -537,6 +540,7 @@ class AndroidBrowse(context: Context) : Browse {
             if (hasStoredSession()) rows.add(Entry("Refresh saved sign-in", "Reconnect after a temporary connection failure", action = "retry-account"))
         }
         rows.add(Entry("Diagnostics", "Redacted request log", "", "diagnostics"))
+        if(progressNotice.isNotBlank()) rows.add(Entry("Playback sync pending", progressNotice, action = "diagnostics"))
         rows.add(Entry("Viewing history", "Watched programs from your Paramount+ profile and this TV", action = "history"))
         if (client.signedIn) rows.add(Entry("Refresh Paramount+ history", "Import watched history and current episodes from your account", action = "refresh-history"))
         rows.add(Entry("Browsing previews", if (previewsEnabled) "On · with sound" else "Off", "", "toggle-previews"))

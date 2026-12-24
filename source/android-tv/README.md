@@ -1,8 +1,8 @@
 # Smooth Paramount — Android TV
 
-Version **0.11.1-completion** is the US Paramount+ client in Kotlin and Jetpack Compose for TV. It uses native Media3 playback and the ONN D-pad. No WebView, browser playback, or official-app handoff is used.
+Version **0.12.0-player** is the US Paramount+ client in Kotlin and Jetpack Compose for TV. It uses native Media3 playback and the ONN D-pad. No WebView, browser playback, or official-app handoff is used.
 
-Install the APK in [packages/android-tv/0.11.1](../../packages/android-tv/0.11.1/). The application ID remains `com.agreewithscotty.smoothparamount`. This build uses the original local private-preview signing key. The Cursor-built 0.4.2/0.4.3 debug certificate differs; those installations need a fresh install and sign-in. Later builds using the private-preview key can update this build in place.
+Install the APK in [packages/android-tv/0.12.0](../../packages/android-tv/0.12.0/). The application ID remains `com.agreewithscotty.smoothparamount`. This build uses the original local private-preview signing key. The Cursor-built 0.4.2/0.4.3 debug certificate differs; those installations need a fresh install and sign-in. Later builds using the private-preview key can update this build in place.
 
 Activation-code and email sign-in call Paramount+ directly. Account status must return an authenticated profile before login is accepted. The activation code is shown only on the TV; use paramountplus.com/androidtv on your own device. Passwords and activation codes are never saved. Cookies, the local per-profile saved list and viewing history use Android Keystore AES-GCM storage.
 
@@ -69,3 +69,11 @@ Native hasWatched history and hasFinishedCurrentEpisode in Keep Watching describ
 ## Completion upload — 0.11.1
 
 A genuine Media3 playback-ended event uses the total duration observed before the player tears down. Completed saves require a successful write and a provider watched/finished flag; a nearby resume position cannot confirm completion. Confirmed writes refresh native account history. Unconfirmed local completions remain pending and retry on the next launch. Profile changes cancel queued writes. See [COMPLETION_SYNC.md](../../docs/COMPLETION_SYNC.md). Kodi-only viewing recovery requires the actual Kodi watched database; no past SlyGuy recovery is claimed by this build.
+
+## Compact player and season-first navigation — 0.12.0
+
+The full-width vertical player panel and persistent progress-sync banner are removed. Transport uses compact play/pause, 10-second rewind/forward, native next-episode and caption icons with a slim timeline. Controls hide after four seconds, including when paused. Up/Down reveals controls, the timeline and icon row have spatial D-pad navigation, and Back dismisses the active picker/prompt/controls before returning to the caller. Audio/subtitle selection is an explicit narrow panel. Genuine playback failures still offer Retry/Back.
+
+The provider's endCreditsChapterTime reveals a small lower-right Next episode/Watch credits card. Dismissing it keeps credits full screen. Autoplay still uses the actual provider next episode at completion; no arbitrary countdown is introduced. Sync saves/retries/diagnostics continue in the background, with pending status in Settings.
+
+A short show selection now opens seasons from all entry points. Seasons precede About and Save in fresh and cached lists; season > episodes > episode details > playback is the normal flow. Branded blue actions are shared across Home, season and details/authentication screens. See [PLAYER_CONTROLS.md](../../docs/PLAYER_CONTROLS.md). A debug-only silent layout preview exercises the actual chrome composables without accounts or media; it is not included in the release APK and establishes no playback/account success.

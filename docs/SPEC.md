@@ -1,6 +1,6 @@
-# Smooth Paramount 0.11.0
+# Smooth Paramount 0.12.0
 
-Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.11.0-discovery` (versionCode 18).
+Android TV / Google TV client for the onn 4K remote. Package `com.agreewithscotty.smoothparamount`. Version `0.12.0-player` (versionCode 20).
 
 ## Design
 
@@ -115,3 +115,7 @@ Completion controls offer the actual next available episode, Replay and Return. 
 ## Account and provider continuation in 0.9.0
 
 [ACCOUNT_VIEWING.md](ACCOUNT_VIEWING.md) supersedes the former local queue/countdown descriptions: native account history supplies watched flags, native Keep Watching selects the account current episode, nextEpisode.json selects its successor, and the supplied endCreditsChapterTime reveals the pre-end Next episode button. Back dismisses that prompt while credits continue. When enabled, Autoplay advances at actual playback completion.
+
+## Compact player and seasons — 0.12.0
+
+[PLAYER_CONTROLS.md](PLAYER_CONTROLS.md) supersedes the historic vertical player/15-second transport descriptions above. Current controls use ten-second seeks, compact icons and a slim timeline; they auto-hide while playing or paused. Provider-timed next controls use a small corner card. Sync notices stay in Settings/Diagnostics. Short show selection opens seasons first, then episodes and episode details. Branded blue actions are shared across browse, season and title screens.

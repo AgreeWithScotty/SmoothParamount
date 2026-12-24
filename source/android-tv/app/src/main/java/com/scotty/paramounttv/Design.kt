@@ -1,6 +1,16 @@
 package com.scotty.paramounttv
 
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.withStyle
@@ -34,6 +44,22 @@ internal object TvPalette {
     val White = Color(0xFFF4F7FC)
     val Muted = Color(0xFFA3B1C8)
     val Watched = Color(0xFF9CE6C1)
+}
+
+@Composable
+internal fun BrandedAction(label: String, focused: Boolean, icon: String = "play", modifier: Modifier = Modifier, compact: Boolean = false, onClick: () -> Unit = {}) {
+    val shape = RoundedCornerShape(if(compact) 6.dp else 8.dp)
+    val scale by animateFloatAsState(if(focused) 1.035f else 1f, tween(130), label = "action-focus")
+    Row(modifier.height(if(compact) 34.dp else 45.dp).graphicsLayer {
+        scaleX = scale; scaleY = scale; shadowElevation = if(focused) 9.dp.toPx() else 0f; this.shape = shape; clip = false
+    }.background(Brush.verticalGradient(if(focused) listOf(Color(0xFF328FFF), Color(0xFF155ACC)) else listOf(Color(0xDF1D314D), Color(0xDF101E32))), shape)
+        .border(if(focused) 1.2.dp else 0.7.dp, if(focused) TvPalette.Cyan else Color(0xFF425D80), shape)
+        .focusProperties { canFocus = false }.clickable(onClick = onClick).semantics { selected = focused }
+        .padding(horizontal = if(compact) 11.dp else 17.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if(compact) 7.dp else 10.dp)) {
+        if(icon.isNotBlank()) Glyph(icon, TvPalette.White, if(compact) 14.dp else 17.dp)
+        Type(label, TextStyle(fontFamily = FontFamily.SansSerif, fontSize = if(compact) 12.sp else 15.sp, fontWeight = FontWeight.Bold, color = TvPalette.White), maxLines = 1)
+    }
 }
 
 /** The in-app mark is native vector/type, so it stays sharp at television sizes. */
@@ -86,6 +112,7 @@ internal fun Glyph(name: String, color: Color = TvPalette.White, size: Dp = 20.d
             "settings" -> { drawCircle(color,4f*u,Offset(12f*u,12f*u),style=stroke); for(i in 0..7) { val a=i*Math.PI/4; line((12+7*kotlin.math.cos(a)).toFloat(),(12+7*kotlin.math.sin(a)).toFloat(),(12+10*kotlin.math.cos(a)).toFloat(),(12+10*kotlin.math.sin(a)).toFloat()) }; drawCircle(color,8f*u,Offset(12f*u,12f*u),style=stroke) }
             "account", "profiles" -> { drawCircle(color,4f*u,Offset(12f*u,7f*u),style=stroke); drawArc(color,180f,180f,false,Offset(4f*u,13f*u),Size(16f*u,14f*u),style=stroke) }
             "play" -> drawPath(Path().apply{moveTo(8f*u,4f*u);lineTo(21f*u,12f*u);lineTo(8f*u,20f*u);close()},color)
+            "next" -> { drawPath(Path().apply{moveTo(5f*u,4f*u);lineTo(17f*u,12f*u);lineTo(5f*u,20f*u);close()},color); line(20f,4f,20f,20f) }
             "check" -> path(5f,12f,10f,17f,20f,7f)
             "back" -> { path(14f,5f,7f,12f,14f,19f); line(7f,12f,21f,12f) }
             "retry" -> { drawArc(color,40f,280f,false,Offset(4f*u,4f*u),Size(16f*u,16f*u),style=stroke); path(21f,3f,21f,9f,15f,9f) }

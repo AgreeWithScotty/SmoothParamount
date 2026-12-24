@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-24",
+  "version": "0.12.0-player",
+  "version_code": 20,
+  "application_id": "com.agreewithscotty.smoothparamount",
+  "build_task": ":app:assembleRelease",
+  "signing_certificate_sha256": "a3e97e6e82c6bd02001e76c7870621deae54618f5a504cb5ee44e085ee969bf8",
+  "checksums": {
+    "SmoothParamount-0.12.0-player.apk": "1462a61ba2403d0a39da1a385bb9571c4768fd81fa456ca278b18155bd34ab48",
+    "SmoothParamount-0.12.0-player-source.zip": "07c69fe3d08bd57d980e80987593424008a8b95e0cd2945534ae2d960a2d6df9"
+  },
+  "upload_branches": [
+    "main",
+    "testing"
+  ],
+  "changes": [
+    "compact icon transport with ten-second seek and thin timeline",
+    "four-second auto-hide while playing or paused",
+    "small provider-cued Next episode and Watch credits corner card",
+    "background sync notices moved to Settings and diagnostics",
+    "season-first show navigation for cached and fresh pages",
+    "branded blue actions on Home, seasons and details",
+    "debug-only silent chrome layout preview"
+  ],
+  "verification_scope": "Signed release compiled; silent native layout preview inspected without accounts, media or DRM. Existing cloud completion recovery and protected playback are not established by these UI changes."
+}

@@ -1,4 +1,4 @@
-# Smooth Paramount television design — 0.11.0
+# Smooth Paramount television design — 0.12.0
 
 Home uses actual Paramount collection contents, rather than a grid of collection-cover images. Its first level consists of a large featured program, a directly reachable Details action, and independently scrolling poster/content rows. Every row keeps its provider title, content IDs and route; See all opens that exact original collection. Rows load around the active selection, retain cached content on failure and offer explicit retry/sign-in actions. No recommendations or featured content are fabricated.
 
@@ -23,3 +23,7 @@ Redacted diagnostics include ui_design/discovery_v2, discovery_rail loading outc
 ## References
 
 Android's [navigation drawer guidance](https://developer.android.com/design/ui/tv/guides/components/navigation-drawer), [immersive lists](https://developer.android.com/design/ui/tv/guides/components/immersive-list) and [focus system](https://developer.android.com/design/ui/tv/guides/styles/focus-system) inform the native interactions and hierarchy.
+
+## 0.12.0 player and actions
+
+See [PLAYER_CONTROLS.md](PLAYER_CONTROLS.md). The former large player panel is replaced by a slim timeline and circular icon controls with a separate small provider-timed corner card. Pending sync notices are confined to Settings/Diagnostics. Shared blue-gradient actions replace the plain selected buttons on Home, seasons and details. A show now opens seasons before episode details.

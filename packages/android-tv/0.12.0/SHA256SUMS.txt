@@ -1,0 +1,2 @@
+1462a61ba2403d0a39da1a385bb9571c4768fd81fa456ca278b18155bd34ab48  SmoothParamount-0.12.0-player.apk
+07c69fe3d08bd57d980e80987593424008a8b95e0cd2945534ae2d960a2d6df9  SmoothParamount-0.12.0-player-source.zip

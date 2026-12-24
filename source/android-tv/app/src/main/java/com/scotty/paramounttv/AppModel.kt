@@ -357,7 +357,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
         if(column !in items.indices) return
         stack[stack.lastIndex] = stack.last().copy(index = rail, railColumn = column, feature = feature)
         pane = Pane.List
-        if(selected()?.action in setOf("show", "play")) openDetails() else open(selected())
+        if(selected()?.action == "play") openDetails() else open(selected())
     }
 
     private fun moveDiscovery(delta: Int) {
@@ -510,7 +510,7 @@ class AppModel(val browse: Browse, private val scope: CoroutineScope, private va
             Gate.Profiles -> selected()?.let { switch(it.ref) }
             Gate.App -> when (pane) {
                 Pane.Spine -> if (rows.isNotEmpty()) pane = Pane.List
-                Pane.List -> if(discovery && selected()?.action in setOf("show", "play")) openDetails() else open(selected())
+                Pane.List -> if(discovery && selected()?.action == "play") openDetails() else open(selected())
                 Pane.Inspector -> actionsFor(selected()).getOrNull(inspector)?.let { runAction(it) }
             }
         }

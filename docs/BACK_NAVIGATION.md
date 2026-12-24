@@ -1,4 +1,4 @@
-# Back navigation — Smooth Paramount 0.11.0
+# Back navigation — Smooth Paramount 0.12.0
 
 Reviewed December 18, 2026. This is the implementation map for the native Android TV app.
 
@@ -14,9 +14,9 @@ Paramount's [Android TV help](https://cbsi.my.salesforce-sites.com/CBSi/articles
 | Season episodes | Return to the series/season list that opened it. |
 | Movie/episode action panel, resume/restart choices | Close the panel and retain the selected program. |
 | Playback preparation | Cancel the pending playback request and remain at its calling screen. |
-| Player buffering, playing, paused, failed or finished | Close the track picker first if open. Otherwise leave playback, checkpoint/release the player and return to its calling title screen. |
+| Player buffering, playing, paused, failed or finished | Close the explicit track picker, focused credits card or visible transport first. With overlays hidden, leave playback, checkpoint/release and return to its calling episode/movie details. |
 | Next-episode completion | Leave playback rather than starting the next episode. |
-| Provider credits Next episode prompt | Dismiss the prompt and keep credits playing. Another Back leaves playback. |
+| Provider credits Next episode prompt | Dismiss the small card and keep credits playing full screen. With controls also hidden, the next Back returns to the caller. |
 | Live channel guide or live event/program page | Return one destination to its originating channel/category list. In-app live playback returns through its calling title screen. |
 | Search results | Return to the search entry page with its typed query and selection. Submitting a replacement search replaces the results destination rather than accumulating duplicate results screens. |
 | Root content in Home, TV, Movies, Collections, Live, Sports, My List, In Progress, Search, Settings or Account | Focus the navigation drawer and scroll to the start of that root page. |
@@ -42,3 +42,5 @@ Each destination has a unique identity and retains its loaded rows, cursor, sele
 The production change was assembled as the signed 0.7.1 APK. The existing exit assertions were updated to the new contract; no test suite or new provider playback verification was run for this update.
 
 Home in 0.11.0 contains actual program rows and a featured action. Back from a title closes its details first; Back from See all restores that provider row and its selected card/viewport. At the Home root, Back opens the navigation drawer and the next Back exits. Nested destinations still pop their actual parent even when the drawer has focus.
+
+The normal show path is seasons > episodes > episode details > playback. Back reverses that exact parent path and retains each selection/viewport. The transport dismissal is an active-overlay rule, not an exit-confirmation gate.
